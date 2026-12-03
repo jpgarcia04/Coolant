@@ -1,0 +1,33 @@
+# Scripts de sondeo (solo lectura)
+
+Ninguno de estos scripts cambia nada del hardware: no llaman a métodos `Set*`, no tocan el EC, la BIOS, el registro ni los servicios. Todos guardan su resultado en `Escritorio\coolant-probe`.
+
+| Script | Qué hace | Admin |
+|---|---|---|
+| `01-sondeo-wmi.ps1` | Lista las clases WMI de Acer (por GUID), sus métodos y parámetros, y los servicios/procesos de Acer. No invoca métodos. | Sí, recomendado |
+| `02-medir-nitrosense.ps1` | Abre NitroSense, mide cuánto tarda en salir la ventana y en estar usable, y la RAM de la app y de los servicios de Acer. Lo cierra con la X. | No |
+| `03-leer-sensores.ps1` | Llama solo a métodos `Get*` de una lista blanca: sensores soportados, temperaturas, RPM, perfil actual y soportados, modo de ventiladores y estado del límite de batería. | Sí |
+
+## Cómo correrlos
+
+1. Descarga el repo (o solo la carpeta `scripts/probe`).
+2. Abre **PowerShell como administrador** (Inicio → escribe "PowerShell" → clic derecho → Ejecutar como administrador).
+3. Ve a la carpeta y permite scripts solo en esta ventana:
+   ```powershell
+   cd C:\ruta\a\coolant\scripts\probe
+   Set-ExecutionPolicy -Scope Process Bypass
+   ```
+4. Ejecuta en este orden:
+   ```powershell
+   .\01-sondeo-wmi.ps1
+   .\02-medir-nitrosense.ps1        # con NitroSense cerrado; abre y cierra solo 3 veces
+   .\03-leer-sensores.ps1 -Repetir 10
+   ```
+5. Opcional, para el arranque en frío: reinicia, espera a que Windows termine de cargar y corre `.\02-medir-nitrosense.ps1 -Frio -Pasadas 1`.
+6. Opcional: corre `03` otra vez con un juego abierto o bajo carga, para ver que las lecturas se mueven.
+
+## Qué devolver
+
+Toda la carpeta `Escritorio\coolant-probe` (los `.txt`, `.json` y `.csv`). Si algún script da error en rojo, pega también el error.
+
+Nota: el script 03 imprime el estado del límite de batería tal cual, sin interpretar más de lo que se sabe. Si algún `Get*` da error, no pasa nada: es información útil.
