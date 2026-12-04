@@ -13,6 +13,16 @@
 - 2026-12-04: scripts 02 y 03 corridos. Los 5 sensores (con la temperatura de la GPU) se leen por WMI; perfiles, modo de ventiladores y estado de batería también. NitroSense: 1,8 s hasta la ventana y unos 830 MB. Detalles en viabilidad.md, sección 6.
 - 2026-12-04: **primera escritura OK** (con OK de JP). `04-probar-perfil.ps1`: Rendimiento → Equilibrado con estado 0x0; los ventiladores bajaron de ~3640/3340 a ~2540/2340 RPM en 10 s; el perfil aguantó 30 s sin que el servicio de NitroSense lo pisara (ventana de NitroSense cerrada); restaurado a Rendimiento y verificado. **Meta de viabilidad cumplida.**
 
+- 2026-12-04: scripts de ventiladores listos: `scripts/probe/05-leer-ventiladores.ps1` (solo lectura) y `scripts/escritura/06-probar-ventiladores.ps1` (manual con vuelta a auto garantizada). Pendiente de que JP los corra.
+- 2026-12-04: esqueleto de la app en `src/Coolant` (.NET 8 WinForms, bandeja + ventana, solo lectura de sensores y perfil, muestra su propia RAM y tiempo de arranque). Sin compilar todavía: el entorno de Claude no tiene .NET.
+
+Compilar y ejecutar (en el portátil, PowerShell como admin):
+```powershell
+winget install Microsoft.DotNet.SDK.8   # si no lo tienes
+cd src\Coolant
+dotnet run -c Release
+```
+
 ## Pendiente
 
 1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
