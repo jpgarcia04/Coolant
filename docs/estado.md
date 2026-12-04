@@ -14,7 +14,7 @@
 - 2026-12-04: **primera escritura OK** (con OK de JP). `04-probar-perfil.ps1`: Rendimiento → Equilibrado con estado 0x0; los ventiladores bajaron de ~3640/3340 a ~2540/2340 RPM en 10 s; el perfil aguantó 30 s sin que el servicio de NitroSense lo pisara (ventana de NitroSense cerrada); restaurado a Rendimiento y verificado. **Meta de viabilidad cumplida.**
 
 - 2026-12-04: scripts de ventiladores listos: `scripts/probe/05-leer-ventiladores.ps1` (solo lectura) y `scripts/escritura/06-probar-ventiladores.ps1` (manual con vuelta a auto garantizada). Corridos el 2026-12-04: **control manual de ventiladores confirmado** (80 % → ~6360/5900 RPM) y vuelta a auto verificada. Detalles en viabilidad.md, sección 8.
-- 2026-12-04: esqueleto de la app en `src/Coolant` (.NET 8 WinForms, bandeja + ventana, solo lectura de sensores y perfil, muestra su propia RAM y tiempo de arranque). Sin compilar todavía: el entorno de Claude no tiene .NET.
+- 2026-12-04: esqueleto de la app en `src/Coolant` (.NET 8 WinForms, bandeja + ventana, solo lectura de sensores y perfil, muestra su propia RAM y tiempo de arranque). Compilado y probado por JP el 2026-12-04: lee bien sensores y perfil; **13 MB privados, 57 MB working set, 552 ms** desde que entra en `Main` hasta que muestra la ventana (sin contar la carga del runtime; falta medir desde el doble clic con el `.exe` publicado).
 
 Compilar y ejecutar (en el portátil, PowerShell como admin):
 ```powershell
