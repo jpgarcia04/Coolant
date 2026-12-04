@@ -94,6 +94,22 @@ Coste de Acer en memoria, con la ventana de NitroSense abierta:
 - Servicios y procesos de Acer en segundo plano: unos 24 procesos y unos **220 MB privados**, siempre encendidos (17 servicios).
 - Total: unos 830 MB, coherente con los ~800 MB que observa JP.
 
+## 6. Resultados de los scripts 02 y 03 (2026-12-04)
+
+**Sensores (script 03, solo lectura): todo funciona por WMI.**
+- Bitmap de sensores `0x227`: los 5 sensores soportados, **incluida la temperatura de la GPU**. No hace falta NVML (ni despertar la GPU).
+- Lecturas reales: CPU 56-63 °C, GPU 50-51 °C, externa 54 °C, ventilador CPU 3600-4170 RPM, ventilador GPU 3330-3800 RPM.
+- Perfil actual `0x04` (Rendimiento). Soportados `0x53` = Silencioso, Equilibrado, Rendimiento y Eco: igual que con BIOS V1.60.
+- Ventiladores en modo auto/auto (`GetGamingFanBehavior` = `0x4100`). `GetGamingFanSpeed` devuelve 90 % en ambos estando en auto. Probablemente es el último valor manual o un tope, no la velocidad real: por confirmar.
+- Batería: `uFunctionList = 3` (modo salud y calibración soportados), `uFunctionStatus[0] = 1`, es decir, **el límite del 80 % está activo ahora mismo**.
+
+**NitroSense (script 02), el listón:**
+- Ventana visible: **1,75-1,85 s** en caliente. La primera pasada no detectó ventana en 60 s (causa sin aclarar).
+- "Usable" (responde y su CPU baja de ~10 % de un núcleo durante 0,5 s): **nunca en 60 s**. NitroSense no deja de gastar CPU mientras está abierto.
+- RAM privada: servicios de Acer solos, **219 MB**; con NitroSense abierto, **1045-1050 MB**. Es decir, NitroSense añade unos **830 MB**.
+
+Objetivos de Coolant frente a esto: ventana en menos de 1 s, menos de 50 MB, CPU en reposo de verdad.
+
 ## Fuentes
 
 - Driver `acer-wmi` del kernel Linux (rama principal, leído el 2026-12-03): https://github.com/torvalds/linux/blob/master/drivers/platform/x86/acer-wmi.c
