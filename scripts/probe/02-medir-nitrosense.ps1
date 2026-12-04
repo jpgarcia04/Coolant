@@ -63,8 +63,10 @@ function Snapshot-Ram($etiqueta) {
     }
 }
 
-if (Get-NsProcs) {
-    Write-Warning 'NitroSense ya está abierto. Ciérralo (botón X) y vuelve a lanzar el script.'
+# NitroSense deja procesos en segundo plano aunque cierres la ventana: esos cuentan como
+# coste fijo. Solo pedimos que no haya una ventana abierta.
+if (Get-NsProcs | Where-Object { $_.MainWindowHandle -ne 0 }) {
+    Write-Warning 'La ventana de NitroSense está abierta. Ciérrala (botón X) y vuelve a lanzar el script.'
     return
 }
 

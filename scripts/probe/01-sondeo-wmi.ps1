@@ -99,7 +99,7 @@ foreach ($c in $classes) {
 
 # --- Servicios y procesos de Acer -----------------------------------------
 $svc = Get-CimInstance Win32_Service | Where-Object {
-    $_.Name -match 'Acer|Nitro|Predator|PSSvc|Quick ?Access|ACC' -or
+    $_.Name -match 'Acer|Nitro|Predator|PSSvc|Quick ?Access|^ACCSvc$|^AASSvc$|^ASMSvc$' -or
     $_.DisplayName -match 'Acer|Nitro|Predator' -or $_.PathName -match '\\Acer'
 }
 $report.servicios = @($svc | ForEach-Object {
