@@ -110,6 +110,16 @@ Coste de Acer en memoria, con la ventana de NitroSense abierta:
 
 Objetivos de Coolant frente a esto: ventana en menos de 1 s, menos de 50 MB, CPU en reposo de verdad.
 
+## 7. Primera escritura: cambio de perfil (2026-12-04)
+
+Con el OK de JP, `scripts/escritura/04-probar-perfil.ps1 -Confirmo`:
+- `SetGamingMiscSetting(0x0B, 1)` (Equilibrado) → estado `0x0`. Lectura posterior: perfil 1.
+- Efecto real: ventilador CPU de ~3640 a ~2540 RPM y GPU de ~3340 a ~2340 RPM en unos 10 s.
+- 30 s sin que nada lo cambiara, con la ventana de NitroSense cerrada y sus servicios activos.
+- Restauración a Rendimiento (`0x04`) → estado `0x0`, verificada.
+
+**Viabilidad confirmada en Windows**: Coolant lee sensores y cambia perfiles con la misma interfaz que NitroSense, sin tocar el EC.
+
 ## Fuentes
 
 - Driver `acer-wmi` del kernel Linux (rama principal, leído el 2026-12-03): https://github.com/torvalds/linux/blob/master/drivers/platform/x86/acer-wmi.c

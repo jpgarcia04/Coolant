@@ -11,12 +11,12 @@
 - 2026-12-04: sondeo 01 corrido en el portátil. Las clases `AcerGamingFunction` y `BatteryControl` existen con los métodos esperados. Resultados en viabilidad.md, sección 5.
 - 2026-12-04: corregidos dos bugs del script 03 y uno del 02.
 - 2026-12-04: scripts 02 y 03 corridos. Los 5 sensores (con la temperatura de la GPU) se leen por WMI; perfiles, modo de ventiladores y estado de batería también. NitroSense: 1,8 s hasta la ventana y unos 830 MB. Detalles en viabilidad.md, sección 6.
-- Preparado `scripts/escritura/04-probar-perfil.ps1`: primera escritura (cambiar perfil y restaurarlo). Pendiente del OK de JP.
+- 2026-12-04: **primera escritura OK** (con OK de JP). `04-probar-perfil.ps1`: Rendimiento → Equilibrado con estado 0x0; los ventiladores bajaron de ~3640/3340 a ~2540/2340 RPM en 10 s; el perfil aguantó 30 s sin que el servicio de NitroSense lo pisara (ventana de NitroSense cerrada); restaurado a Rendimiento y verificado. **Meta de viabilidad cumplida.**
 
 ## Pendiente
 
-1. Primera escritura, con el OK de JP: correr `scripts/escritura/04-probar-perfil.ps1 -Confirmo` (cambia a Equilibrado 30 s y restaura).
-2. Comprobar si el servicio de NitroSense pisa el perfil que pongamos (NitroSense cerrado, servicios activos).
+1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
+2. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
 3. Ventiladores: primero probar la vuelta a automático, luego una velocidad manual, siempre con el OK de JP.
 4. Investigar la recepción del evento de la tecla Nitro en Windows.
 5. Empezar el esqueleto de la app en C# (solo lectura de sensores) en paralelo.
