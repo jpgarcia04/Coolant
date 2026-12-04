@@ -3,9 +3,12 @@ using System.Management;
 namespace Coolant.Hardware;
 
 /// <summary>
-/// Acceso de SOLO LECTURA a la clase WMI AcerGamingFunction (GUID 7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56).
+/// Acceso a la clase WMI AcerGamingFunction (GUID 7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56).
 /// Formatos de bits documentados en docs/viabilidad.md (fuente: drivers/platform/x86/acer-wmi.c).
-/// Las escrituras (perfiles, ventiladores) se añadirán en otra clase, cuando JP lo apruebe.
+/// Escrituras permitidas (probadas con OK de JP el 2026-12-04, ver docs/estado.md):
+///   - perfil: SetGamingMiscSetting índice 0x0B
+///   - ventiladores: SetGamingFanBehavior (auto/manual) y SetGamingFanSpeed (30-100 %)
+/// Cualquier otra escritura necesita antes un script de prueba con reversión y el OK de JP.
 /// </summary>
 public sealed class AcerWmi : IDisposable
 {
@@ -76,12 +79,55 @@ public sealed class AcerWmi : IDisposable
         return ((FanMode)((o >> 8) & 0x3), (FanMode)((o >> 14) & 0x3));
     }
 
+    // ---------------------------------------------------------------- escrituras
+
+    private const ushort FanBitmapBoth = 0x9; // bit0 CPU | bit3 GPU
+    public const int MinManualFanPercent = 30;
+
+    private bool Set(string method, ulong input)
+    {
+        if (method is not ("SetGamingMiscSetting" or "SetGamingFanBehavior" or "SetGamingFanSpeed"))
+            throw new InvalidOperationException($"{method} no está en la lista de escrituras probadas.");
+
+        using var inParams = _instance.GetMethodParameters(method);
+        inParams["gmInput"] = input;
+        using var outParams = _instance.InvokeMethod(method, inParams, null);
+        return (Convert.ToUInt64(outParams["gmOutput"]) & 0xFF) == 0;
+    }
+
+    /// <summary>Cambia el perfil si el firmware lo anuncia como soportado. Devuelve false si lo rechaza.</summary>
+    public bool SetProfile(PerformanceProfile profile)
+    {
+        byte? supported = GetSupportedProfiles();
+        if (supported is null || (supported.Value & (1 << (int)profile)) == 0) return false;
+        return Set("SetGamingMiscSetting", 0x0Bul | ((ulong)profile << 8));
+    }
+
+    /// <summary>Modo de ambos ventiladores. Auto es la reversión segura.</summary>
+    public bool SetFanMode(FanMode mode)
+    {
+        if (mode is not (FanMode.Auto or FanMode.Manual))
+            throw new ArgumentOutOfRangeException(nameof(mode), "Solo auto o manual (los probados).");
+        ulong input = FanBitmapBoth | ((ulong)mode << 16) | ((ulong)mode << 22);
+        return Set("SetGamingFanBehavior", input);
+    }
+
+    /// <summary>Velocidad manual de ambos ventiladores, limitada a 30-100 %.</summary>
+    public bool SetFanSpeed(int percent)
+    {
+        percent = Math.Clamp(percent, MinManualFanPercent, 100);
+        bool cpu = Set("SetGamingFanSpeed", 0x01ul | ((ulong)percent << 8));
+        bool gpu = Set("SetGamingFanSpeed", 0x04ul | ((ulong)percent << 8));
+        return cpu && gpu;
+    }
+
     public SensorSnapshot ReadAll() => new(
         CpuTemp: ReadSensor(Sensor.CpuTemperature),
         GpuTemp: ReadSensor(Sensor.GpuTemperature),
         CpuFanRpm: ReadSensor(Sensor.CpuFanSpeed),
         GpuFanRpm: ReadSensor(Sensor.GpuFanSpeed),
-        Profile: GetProfile());
+        Profile: GetProfile(),
+        FanModes: GetFanModes());
 
     public void Dispose() => _instance.Dispose();
 }
@@ -113,4 +159,5 @@ public enum FanMode : byte
 }
 
 public readonly record struct SensorSnapshot(
-    int? CpuTemp, int? GpuTemp, int? CpuFanRpm, int? GpuFanRpm, PerformanceProfile? Profile);
+    int? CpuTemp, int? GpuTemp, int? CpuFanRpm, int? GpuFanRpm, PerformanceProfile? Profile,
+    (FanMode Cpu, FanMode Gpu) FanModes);
