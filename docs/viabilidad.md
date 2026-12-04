@@ -120,6 +120,18 @@ Con el OK de JP, `scripts/escritura/04-probar-perfil.ps1 -Confirmo`:
 
 **Viabilidad confirmada en Windows**: Coolant lee sensores y cambia perfiles con la misma interfaz que NitroSense, sin tocar el EC.
 
+## 8. Control manual de ventiladores (2026-12-04)
+
+Con el OK de JP, `scripts/escritura/06-probar-ventiladores.ps1 -Confirmo` (80 %, 15 s):
+- Reversión probada primero: `SetGamingFanBehavior(ambos, auto)` → estado `0x0`.
+- `SetGamingFanBehavior(ambos, manual)` y `SetGamingFanSpeed(1|4, 80)` → estado `0x0`.
+- Efecto: ventilador CPU de ~3330 a **~6360 RPM**; GPU de ~2870 a **~5900 RPM** en 2 s. CPU de 55 a 49 °C.
+- Vuelta a auto → estado `0x0`, verificada; las RPM empiezan a bajar enseguida.
+
+**El control manual de ventiladores funciona en Windows en el ANV15-51**, por WMI, sin EC.
+
+Otras lecturas (script 05): `GetGamingFanSpeed` devuelve 90 % estando en auto (no es la velocidad real). `GetGamingFanTable()` devuelve `0x1`: formato desconocido, quizá un indicador de "tabla activa". Las curvas propias se pueden implementar en la app (leer temperatura → fijar %), sin depender de `SetGamingFanTable`.
+
 ## Fuentes
 
 - Driver `acer-wmi` del kernel Linux (rama principal, leído el 2026-12-03): https://github.com/torvalds/linux/blob/master/drivers/platform/x86/acer-wmi.c
