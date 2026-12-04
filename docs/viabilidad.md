@@ -78,6 +78,22 @@ Sensores: `0x01` temp. CPU, `0x02` RPM ventilador CPU, `0x03` temp. externa, `0x
 - **NitroSensual** (Python) no habla con el firmware directamente: cambia la configuración del registro de NitroSense y deja que su servicio la aplique. Funciona, pero depende de NitroSense. Coolant debe hablar WMI directamente, que es lo que hacen el kernel y G-Helper (en ASUS).
 - **Licencia**. Los GUIDs, IDs de método y formatos de bits son datos de interoperabilidad, no código. Usarlos no obliga a GPL. Solo si copiamos código de G-Helper (GPL-3.0) u otro proyecto GPL, el repo será GPL-3.0. `acer-wmi-battery` es GPL-2.0, que no se puede mezclar libremente con GPL-3.0 si es "solo v2". Decisión pendiente.
 
+## 5. Resultados del sondeo en el portátil (2026-12-04)
+
+Script 01, como administrador. Equipo: Acer Nitro ANV15-51, **BIOS V1.26**, Windows 11 build 26300.
+
+- **`AcerGamingFunction`** (GUID gaming) existe, con instancia `ACPI\PNP0C14\APGe_0` y 25 métodos. Están todos los que usa el kernel, con los mismos IDs: `GetGamingSysInfo` (5), `Set/GetGamingFanBehavior` (14/15), `Set/GetGamingFanSpeed` (16/17) y `Set/GetGamingMiscSetting` (22/23). Entradas `UInt32`/`UInt64` llamadas `gmInput`, salidas `gmOutput`.
+- Métodos extra que Linux no usa: **`SetGamingFanTable`/`GetGamingFanTable` (18/19)**, que apuntan a curvas de ventilador; también `Set/GetGamingProfile` (1/3), `Set/GetGamingProfileSetting` (8/9), RGB del teclado y overclocking de CPU (24/25).
+- **`BatteryControl`** existe con los métodos 19-23, igual que en la documentación del kernel.
+- Eventos: `APGeEvent` (GUID `676AA15E…`, el de la tecla Nitro) y `AcerGenericEvent`.
+- **`AcerBiosConfigurationTool`** expone `SetBiosOptions`. **Prohibido** por AGENTS.md; no se toca.
+- El parche de Linux se probó con BIOS V1.60. JP tiene V1.26, así que el comportamiento puede variar (por ejemplo, el bitmap de perfiles). Actualizar la BIOS es decisión de JP, por las vías oficiales de Acer; Coolant nunca la toca.
+
+Coste de Acer en memoria, con la ventana de NitroSense abierta:
+- NitroSense: 4 procesos, unos **612 MB privados** (uno solo, 422 MB).
+- Servicios y procesos de Acer en segundo plano: unos 24 procesos y unos **220 MB privados**, siempre encendidos (17 servicios).
+- Total: unos 830 MB, coherente con los ~800 MB que observa JP.
+
 ## Fuentes
 
 - Driver `acer-wmi` del kernel Linux (rama principal, leído el 2026-12-03): https://github.com/torvalds/linux/blob/master/drivers/platform/x86/acer-wmi.c

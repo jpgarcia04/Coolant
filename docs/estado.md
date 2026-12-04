@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-03.
+Última actualización: 2026-12-04.
 
 ## Hecho
 
@@ -8,9 +8,12 @@
 - Reglas de trabajo y seguridad: [AGENTS.md](../AGENTS.md). Visión: [vision.md](vision.md).
 - Scripts de solo lectura en `scripts/probe/`: sondeo de clases WMI (01), medición de NitroSense (02) y lectura de sensores/perfil/ventiladores/batería solo con métodos `Get*` (03).
 
+- 2026-12-04: sondeo 01 corrido en el portátil. Las clases `AcerGamingFunction` y `BatteryControl` existen con los métodos esperados. Resultados en viabilidad.md, sección 5.
+- 2026-12-04: corregidos dos bugs del script 03 y uno del 02.
+
 ## Pendiente
 
-1. JP corre los scripts 01, 02 y 03 en su portátil y devuelve los archivos de `Escritorio\coolant-probe` (ver `scripts/probe/README.md`).
+1. JP vuelve a correr los scripts 02 y 03 (01 ya hecho) en su portátil y devuelve los archivos de `Escritorio\coolant-probe` (ver `scripts/probe/README.md`).
 2. Con esos datos: confirmar el nombre de las clases, el formato de los parámetros y si la temperatura de la GPU sale por WMI o hace falta NVML.
 3. Primera escritura, con el OK de JP: cambiar el perfil una vez y volver al anterior (`SetGamingMiscSetting` índice `0x0B`).
 4. Comprobar si el servicio de NitroSense pisa el perfil que pongamos (NitroSense cerrado, servicios activos).
