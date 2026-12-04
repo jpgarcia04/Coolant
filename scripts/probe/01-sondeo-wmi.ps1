@@ -1,4 +1,4 @@
-<#
+﻿<#
   Coolant - 01 Sondeo WMI de Acer
   SOLO LECTURA: enumera clases, métodos y servicios. No invoca ningún método WMI
   y no cambia nada del sistema. Solo escribe el informe en la carpeta de salida.

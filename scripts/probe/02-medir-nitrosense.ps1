@@ -1,4 +1,4 @@
-<#
+﻿<#
   Coolant - 02 Medir NitroSense (el listón)
   SOLO LECTURA respecto al hardware: abre NitroSense como lo harías tú desde el
   menú Inicio, mide, y lo cierra con el botón de cerrar normal (CloseMainWindow).

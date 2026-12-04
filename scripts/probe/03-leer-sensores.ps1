@@ -1,4 +1,4 @@
-<#
+﻿<#
   Coolant - 03 Leer sensores, perfil, ventiladores y batería
   SOLO LECTURA: invoca únicamente métodos Get* de las clases WMI de Acer, de una
   lista blanca cerrada. Si un método no empieza por "Get", el script se niega.
@@ -21,10 +21,11 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $log = Join-Path $OutDir ("03-sensores-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 Start-Transcript -Path $log | Out-Null
 
-$GAMING  = '7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56'
-$BATTERY = '79772EC5-04B1-4BFD-843C-61E7F77B6CC9'
+$GUID_GAMING  = '7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56'
+$GUID_BATTERY = '79772EC5-04B1-4BFD-843C-61E7F77B6CC9'
 # Lista blanca: GUID -> IDs de método permitidos (todos Get*)
-$ALLOWED = @{ $GAMING = @(4, 5, 15, 17, 23); $BATTERY = @(20) }
+# Ojo: PowerShell no distingue mayúsculas en nombres de variable, por eso los GUID llevan prefijo.
+$ALLOWED = @{ $GUID_GAMING = @(4, 5, 15, 17, 23); $GUID_BATTERY = @(20) }
 
 function Find-ClassByGuid($guid) {
     Get-CimClass -Namespace 'root/WMI' | Where-Object {
@@ -69,30 +70,32 @@ function Invoke-AcerGet($cls, $guid, [int]$methodId, [object[]]$inputs) {
 function First-Out($res) { foreach ($k in $res.Keys) { if ($k -ne '_metodo') { return [uint64]$res[$k] } } }
 function Hex($v) { '0x{0:X}' -f [uint64]$v }
 
-$gaming = Find-ClassByGuid $GAMING
-$battery = Find-ClassByGuid $BATTERY
+$gaming = Find-ClassByGuid $GUID_GAMING
+$battery = Find-ClassByGuid $GUID_BATTERY
 Write-Host "Clase gaming:  $(if ($gaming) { $gaming.CimClassName } else { 'NO ENCONTRADA' })"
 Write-Host "Clase batería: $(if ($battery) { $battery.CimClassName } else { 'NO ENCONTRADA' })"
 
-$SENSORS = [ordered]@{ 0x01 = 'Temp CPU (°C)'; 0x02 = 'Ventilador CPU (RPM)'; 0x03 = 'Temp externa (°C)'
-                       0x06 = 'Ventilador GPU (RPM)'; 0x0A = 'Temp GPU (°C)' }
+# Hashtable normal: en un [ordered], $x[1] es la posición 1, no la clave 1.
+$SENSOR_IDS = @(0x01, 0x02, 0x03, 0x06, 0x0A)
+$SENSORS = @{ 0x01 = 'Temp CPU (°C)'; 0x02 = 'Ventilador CPU (RPM)'; 0x03 = 'Temp externa (°C)'
+              0x06 = 'Ventilador GPU (RPM)'; 0x0A = 'Temp GPU (°C)' }
 $PROFILES = @{ 0 = 'Silencioso'; 1 = 'Equilibrado'; 4 = 'Rendimiento'; 5 = 'Turbo'; 6 = 'Eco' }
 $FANMODE = @{ 1 = 'auto'; 2 = 'máximo'; 3 = 'manual' }
 
 if ($gaming) {
     # Sensores soportados: GetGamingSysInfo(0x0000) -> bits 39:24
     try {
-        $o = First-Out (Invoke-AcerGet $gaming $GAMING 5 @(0x0000))
+        $o = First-Out (Invoke-AcerGet $gaming $GUID_GAMING 5 @(0x0000))
         $bitmap = ($o -shr 24) -band [uint64]0xFFFF
         Write-Host "`nSensores soportados: salida=$(Hex $o) bitmap=$(Hex $bitmap) estado=$(Hex ($o -band 0xFF))"
-        $supported = @($SENSORS.Keys | Where-Object { $bitmap -band ([uint64]1 -shl ($_ - 1)) })
-        $SENSORS.Keys | ForEach-Object { Write-Host ("   {0,-22} {1}" -f $SENSORS[$_], $(if ($supported -contains $_) { 'sí' } else { 'no' })) }
-    } catch { Write-Warning "GetGamingSysInfo(soportados) falló: $_"; $supported = @($SENSORS.Keys) }
+        $supported = @($SENSOR_IDS | Where-Object { $bitmap -band ([uint64]1 -shl ($_ - 1)) })
+        $SENSOR_IDS | ForEach-Object { Write-Host ("   {0,-22} {1}" -f $SENSORS[$_], $(if ($supported -contains $_) { 'sí' } else { 'no' })) }
+    } catch { Write-Warning "GetGamingSysInfo(soportados) falló: $_"; $supported = $SENSOR_IDS }
 
     # Perfil actual y perfiles soportados: GetGamingMiscSetting(0x0B) y (0x0A)
     foreach ($idx in 0x0B, 0x0A) {
         try {
-            $o = First-Out (Invoke-AcerGet $gaming $GAMING 23 @($idx))
+            $o = First-Out (Invoke-AcerGet $gaming $GUID_GAMING 23 @($idx))
             $val = ($o -shr 8) -band 0xFF
             if ($idx -eq 0x0B) { Write-Host "`nPerfil actual: $(Hex $val) = $($PROFILES[[int]$val])  (estado $(Hex ($o -band 0xFF)))" }
             else {
@@ -104,7 +107,7 @@ if ($gaming) {
 
     # Modo de ventiladores: GetGamingFanBehavior(bit0 CPU | bit3 GPU)
     try {
-        $o = First-Out (Invoke-AcerGet $gaming $GAMING 15 @(0x0009))
+        $o = First-Out (Invoke-AcerGet $gaming $GUID_GAMING 15 @(0x0009))
         Write-Host ("Modo ventiladores: CPU={0} GPU={1}  (salida {2})" -f $FANMODE[[int](($o -shr 8) -band 3)], $FANMODE[[int](($o -shr 14) -band 3)], (Hex $o))
     } catch { Write-Warning "GetGamingFanBehavior falló: $_" }
 
@@ -112,14 +115,14 @@ if ($gaming) {
         $line = @((Get-Date -Format 'HH:mm:ss'))
         foreach ($s in $supported) {
             try {
-                $o = First-Out (Invoke-AcerGet $gaming $GAMING 5 @(0x0001 -bor ($s -shl 8)))
+                $o = First-Out (Invoke-AcerGet $gaming $GUID_GAMING 5 @(0x0001 -bor ($s -shl 8)))
                 $st = $o -band 0xFF
                 $line += "{0}={1}{2}" -f $SENSORS[$s], (($o -shr 8) -band 0xFFFF), $(if ($st) { " (estado $(Hex $st))" } else { '' })
             } catch { $line += "$($SENSORS[$s])=error" }
         }
         foreach ($fan in 1, 4) {
             try {
-                $o = First-Out (Invoke-AcerGet $gaming $GAMING 17 @($fan))
+                $o = First-Out (Invoke-AcerGet $gaming $GUID_GAMING 17 @($fan))
                 $line += "Vel. objetivo vent.{0}={1}%" -f $fan, (($o -shr 8) -band 0xFF)
             } catch { }
         }
@@ -131,7 +134,7 @@ if ($gaming) {
 if ($battery) {
     # GetBatteryHealthControlStatus(uBatteryNo=1, uFunctionQuery=1, uReserved=[0,0])
     try {
-        $r = Invoke-AcerGet $battery $BATTERY 20 @(1, 1, [byte[]](0, 0))
+        $r = Invoke-AcerGet $battery $GUID_BATTERY 20 @(1, 1, [byte[]](0, 0))
         Write-Host "`nBatería (GetBatteryHealthControlStatus):"
         foreach ($k in $r.Keys) { Write-Host ("   {0} = {1}" -f $k, (@($r[$k]) -join ',')) }
         Write-Host '   Lectura: uFunctionList bit0=modo salud soportado, bit1=calibración; uFunctionStatus[0]!=0 => límite 80 % activo.'
