@@ -69,7 +69,8 @@ dotnet run -c Release
   - **Medición**: `CallStats` cronometra cada consulta. Cada 5 min (y al salir), `coolant.log` guarda un resumen (cuántas, media, máximo, lentas ≥250 ms), y cada consulta lenta se apunta en el momento.
   - Tecla NitroSense: el gancho se vuelve a poner cada minuto (Windows lo quita sin avisar si no responde a tiempo). Además, `PowerWatcher` sale del estado "suspendido" cuando la pantalla se enciende, por si no llegó el aviso de reanudación; si no, el gancho y las lecturas podían quedarse parados.
   - Reglas de rendimiento nuevas en AGENTS.md.
-  - Primera medición en el portátil (15 min, ventana abierta): **~3 consultas/s, media 12 ms, máximo 28 ms, ninguna lenta (≥250 ms)**. El firmware va el ~4 % del tiempo ocupado con Coolant y no hay consultas atascadas: no parece la causa de los tirones, pero falta que JP confirme si los nota con Coolant cerrado. Si siguen, medir la latencia DPC (LatencyMon) con y sin Coolant.
+  - Primera medición en el portátil (15 min, ventana abierta): **~3 consultas/s, media 12 ms, máximo 28 ms, ninguna lenta (≥250 ms)**. El firmware va el ~4 % del tiempo ocupado con Coolant y no hay consultas atascadas: no parece la causa de los tirones.
+  - JP (2026-12-07): con Coolant cerrado no hubo tirones; con esta versión, por ahora tampoco, y la tecla NitroSense vuelve a abrir Coolant. Probablemente venían de la versión anterior (el vigilante leyendo todo cada 2 s y el gancho perdido). Si vuelven: LatencyMon con y sin Coolant, y `coolant.log`.
   - El registro viejo sin BOM se borra solo la primera vez, para que las tildes salgan bien.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
