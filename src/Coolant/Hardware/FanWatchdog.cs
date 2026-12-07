@@ -150,13 +150,33 @@ public static class FanWatchdog
     public static string LogPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "coolant.log");
 
+    private static bool? _bomChecked;
+
+    private static bool HasUtf8Bom(string path)
+    {
+        if (_bomChecked is bool known) return known; // se mira una vez por proceso
+        try
+        {
+            using var f = File.OpenRead(path);
+            Span<byte> b = stackalloc byte[3];
+            _bomChecked = f.Read(b) == 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF;
+        }
+        catch (IOException) { _bomChecked = true; }
+        return _bomChecked.Value;
+    }
+
     public static void Log(string line)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
             var info = new FileInfo(LogPath);
-            if (info.Exists && info.Length > 256 * 1024) info.Delete(); // que no crezca sin límite
+            // Se borra si crece demasiado, o si es un registro viejo sin BOM (se vería con las tildes rotas).
+            if (info.Exists && (info.Length > 256 * 1024 || !HasUtf8Bom(LogPath)))
+            {
+                info.Delete();
+                _bomChecked = true; // el archivo nuevo se crea con BOM
+            }
             // UTF-8 con BOM (solo se escribe al crear el archivo): Get-Content de Windows PowerShell 5.1
             // lee sin BOM como ANSI y muestra las tildes rotas.
             File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{Environment.ProcessId}] {line}{Environment.NewLine}",
