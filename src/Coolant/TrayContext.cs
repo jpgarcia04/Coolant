@@ -20,11 +20,13 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
     private readonly GlobalHotkey? _batteryHotkey;
+    private readonly OsdForm _osd = new();
+    private readonly RegisteredWaitHandle _showWait;
     private readonly NotifyIcon _tray;
     private readonly MainForm _form;
     private readonly System.Windows.Forms.Timer _timer;
 
-    public TrayContext(AcerWmi wmi, BatteryWmi? battery, Stopwatch startup, bool showWindow)
+    public TrayContext(AcerWmi wmi, BatteryWmi? battery, Stopwatch startup, bool showWindow, EventWaitHandle showSignal)
     {
         _wmi = wmi;
         _battery = battery;
@@ -38,6 +40,13 @@ internal sealed class TrayContext : ApplicationContext
         _form.VisibleChanged += (_, _) => UpdateInterval();
         _form.ProfileRequested += OnProfileRequested;
         _form.FanRequested += OnFanRequested;
+
+        // Si se vuelve a abrir Coolant.exe con la app ya en marcha, la otra instancia avisa por
+        // showSignal y aquí se muestra la ventana. El handle se crea ya para poder usar BeginInvoke
+        // aunque la ventana no se haya mostrado nunca (arranque con --tray).
+        _ = _form.Handle;
+        _showWait = ThreadPool.RegisterWaitForSingleObject(showSignal,
+            (_, _) => _form.BeginInvoke(ShowForm), null, Timeout.Infinite, executeOnlyOnce: false);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => ShowForm());
@@ -81,11 +90,17 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Start();
 
         if (_batteryHotkey is { Registered: false })
-            _tray.ShowBalloonTip(5000, "Coolant",
-                $"No se pudo registrar el atajo {_batteryHotkey.Description}: {_batteryHotkey.ErrorMessage} " +
+            Notify($"No se pudo registrar el atajo {_batteryHotkey.Description}: {_batteryHotkey.ErrorMessage} " +
                 "Probablemente otro programa lo usa.", ToolTipIcon.Warning);
 
         WarnIfAutostartPointsElsewhere();
+    }
+
+    /// <summary>Aviso en pantalla siempre; los avisos importantes van también a las notificaciones de Windows.</summary>
+    private void Notify(string text, ToolTipIcon icon)
+    {
+        _osd.ShowMessage(text, icon == ToolTipIcon.Warning);
+        if (icon != ToolTipIcon.Info) _tray.ShowBalloonTip(5000, "Coolant", text, icon);
     }
 
     private void ToggleBatteryLimit()
@@ -93,7 +108,7 @@ internal sealed class TrayContext : ApplicationContext
         bool? current = ReadBatteryLimit();
         if (current is null)
         {
-            _tray.ShowBalloonTip(3000, "Coolant", "No se pudo leer el límite de carga.", ToolTipIcon.Warning);
+            Notify("No se pudo leer el límite de carga.", ToolTipIcon.Warning);
             return;
         }
         OnBatteryLimitRequested(!current.Value);
@@ -105,8 +120,7 @@ internal sealed class TrayContext : ApplicationContext
         if (state == Autostart.State.On)
         {
             string? err = Autostart.Disable();
-            _tray.ShowBalloonTip(3000, "Coolant",
-                err is null ? "Coolant ya no se inicia con Windows." : $"No se pudo quitar la tarea: {err}",
+            Notify(err is null ? "Coolant ya no se inicia con Windows." : $"No se pudo quitar la tarea: {err}",
                 err is null ? ToolTipIcon.Info : ToolTipIcon.Warning);
             return;
         }
@@ -126,8 +140,7 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         string? error = Autostart.Enable();
-        _tray.ShowBalloonTip(3000, "Coolant",
-            error is null ? "Coolant se iniciará con Windows, en la bandeja y sin aviso de UAC." : $"No se pudo crear la tarea: {error}",
+        Notify(error is null ? "Coolant se iniciará con Windows, en la bandeja y sin aviso de UAC." : $"No se pudo crear la tarea: {error}",
             error is null ? ToolTipIcon.Info : ToolTipIcon.Warning);
     }
 
@@ -140,8 +153,7 @@ internal sealed class TrayContext : ApplicationContext
         // schtasks tarda unas décimas: fuera del hilo de la interfaz para no retrasar el arranque.
         var state = await Task.Run(() => Autostart.GetState());
         if (state == Autostart.State.OtherPath)
-            _tray.ShowBalloonTip(5000, "Coolant",
-                "La tarea de inicio con Windows apunta a otra copia de Coolant. " +
+            Notify("La tarea de inicio con Windows apunta a otra copia de Coolant. " +
                 "Desactiva y vuelve a activar \"Iniciar con Windows\" para usar esta.", ToolTipIcon.Info);
     }
 
@@ -150,7 +162,7 @@ internal sealed class TrayContext : ApplicationContext
         bool ok;
         try { ok = _wmi.SetProfile(profile); }
         catch (Exception ex) { Debug.WriteLine(ex); ok = false; }
-        if (!ok) _tray.ShowBalloonTip(3000, "Coolant", $"El firmware rechazó el perfil {ProfileName(profile)}.", ToolTipIcon.Warning);
+        if (!ok) Notify($"El firmware rechazó el perfil {ProfileName(profile)}.", ToolTipIcon.Warning);
         Refresh();
     }
 
@@ -159,7 +171,7 @@ internal sealed class TrayContext : ApplicationContext
         bool ok;
         try { ok = manual ? (_fans.ManualActive ? _fans.SetSpeed(percent) : _fans.SetManual(percent)) : _fans.RestoreAuto(); }
         catch (Exception ex) { Debug.WriteLine(ex); _fans.RestoreAuto(); ok = false; }
-        if (!ok) _tray.ShowBalloonTip(3000, "Coolant", "No se pudo aplicar el modo de ventiladores. Quedan en automático.", ToolTipIcon.Warning);
+        if (!ok) Notify("No se pudo aplicar el modo de ventiladores. Quedan en automático.", ToolTipIcon.Warning);
         _form.SetFanManualUi(_fans.ManualActive);
         UpdateInterval();
         Refresh();
@@ -182,8 +194,8 @@ internal sealed class TrayContext : ApplicationContext
         bool ok;
         try { ok = _battery?.SetLimit80(limit80) ?? false; }
         catch (Exception ex) { Debug.WriteLine(ex); ok = false; }
-        if (!ok) _tray.ShowBalloonTip(3000, "Coolant", "No se pudo cambiar el límite de carga.", ToolTipIcon.Warning);
-        else _tray.ShowBalloonTip(2000, "Coolant", limit80 ? "Carga limitada al 80 %." : "Cargando hasta el 100 %.", ToolTipIcon.Info);
+        if (!ok) Notify("No se pudo cambiar el límite de carga.", ToolTipIcon.Warning);
+        else Notify(limit80 ? "Carga limitada al 80 %." : "Cargando hasta el 100 %.", ToolTipIcon.Info);
         ShowBatteryLimit(ReadBatteryLimit());
     }
 
@@ -199,8 +211,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _form.SetFanManualUi(false);
             UpdateInterval();
-            _tray.ShowBalloonTip(5000, "Coolant",
-                $"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C): ventiladores en automático.",
+            Notify($"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C): ventiladores en automático.",
                 ToolTipIcon.Warning);
         }
 
@@ -227,6 +238,8 @@ internal sealed class TrayContext : ApplicationContext
     {
         _timer.Stop();
         _batteryHotkey?.Dispose();
+        _showWait.Unregister(null);
+        _osd.Dispose();
         _fans.Dispose(); // vuelve a automático si estaba en manual
         _battery?.Dispose();
         _tray.Visible = false;

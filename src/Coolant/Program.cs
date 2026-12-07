@@ -14,7 +14,13 @@ internal static class Program
         bool startInTray = args.Contains(Autostart.TrayArgument, StringComparer.OrdinalIgnoreCase);
 
         using var mutex = new Mutex(true, @"Local\Coolant.SingleInstance", out bool first);
-        if (!first) return; // ya hay una instancia abierta
+        using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Coolant.Show");
+        if (!first)
+        {
+            // Ya hay una instancia (quizá solo en la bandeja): que muestre su ventana.
+            if (!startInTray) showSignal.Set();
+            return;
+        }
 
         ApplicationConfiguration.Initialize();
 
@@ -37,7 +43,7 @@ internal static class Program
         var battery = BatteryWmi.TryOpen(); // null si este equipo no tiene BatteryControl
         using (wmi)
         {
-            Application.Run(new TrayContext(wmi, battery, startup, showWindow: !startInTray));
+            Application.Run(new TrayContext(wmi, battery, startup, showWindow: !startInTray, showSignal));
         }
     }
 }
