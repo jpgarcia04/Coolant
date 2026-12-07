@@ -207,6 +207,13 @@ internal sealed class TrayContext : ApplicationContext
         try { s = _wmi.ReadAll(); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
 
+        if (_fans.SyncWithFirmware(s))
+        {
+            _form.SetFanManualUi(false);
+            UpdateInterval();
+            Notify("Los ventiladores han vuelto a automático.", ToolTipIcon.Info);
+        }
+
         if (_fans.CheckTemperatures(s))
         {
             _form.SetFanManualUi(false);

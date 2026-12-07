@@ -41,12 +41,16 @@ dotnet run -c Release
   - Abrir `Coolant.exe` con la app ya en marcha muestra su ventana (evento con nombre `Local\Coolant.Show`).
   - Arranque: 1072 ms la primera vez desde Program Files (antes 552 ms con `dotnet run`); pendiente medir una segunda apertura.
   - Probado por JP el 2026-12-07: el aviso en pantalla sale con el atajo y reabrir el .exe muestra la ventana.
+- 2026-12-07: **vigilante de ventiladores** (`Hardware/FanWatchdog.cs`). Al pasar a manual, Coolant lanza `Coolant.exe --watchdog <pid>`, un segundo proceso sin interfaz que hereda la elevación. Cada 2 s: si Coolant ya no existe y los ventiladores siguen en manual, los vuelve a automático; si la CPU llega a 90 °C o la GPU a 85 °C en manual (aunque Coolant esté colgado), también. Solo usa la escritura de vuelta a automático, ya probada. Se cierra solo tras 30 s seguidos en automático, y Coolant lo relanza al volver a manual o al mover la velocidad. Registro en `%LOCALAPPDATA%\Coolant\coolant.log`. Coolant detecta si el firmware volvió a automático (dos lecturas seguidas) y actualiza la interfaz con un aviso.
+  - Limitación: "Finalizar árbol de procesos" mata también al vigilante. Un apagado forzado tampoco lo cubre, pero el firmware arranca en automático.
+  - Reversión de emergencia si algo falla: `.\scripts\escritura\06-probar-ventiladores.ps1 -Confirmo -SoloAuto`, o abrir Coolant y "Ventiladores en automático".
+  - Sin probar en el portátil.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
 
 1. Probar la tarea programada: JP ya la activó; falta cerrar sesión y comprobar que Coolant aparece en la bandeja sin aviso de UAC.
-2. Vigilante de ventiladores: si se mata Coolant en manual, volver a auto (por ejemplo, otra tarea programada o un servicio mínimo).
+2. Probar el vigilante: poner manual, matar el proceso principal de Coolant y comprobar que en unos 2 s vuelven a automático (pasos en el PR 2).
 3. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
 4. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
 5. Ventiladores: diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.

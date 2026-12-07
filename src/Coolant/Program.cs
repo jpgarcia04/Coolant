@@ -9,6 +9,13 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // Modo vigilante: proceso aparte, sin interfaz (ver Hardware/FanWatchdog.cs).
+        if (args.Length == 2 && args[0] == FanWatchdog.Argument && int.TryParse(args[1], out int parentPid))
+        {
+            Environment.ExitCode = FanWatchdog.Run(parentPid);
+            return;
+        }
+
         var startup = Stopwatch.StartNew();
         // --tray: arranque desde la tarea programada al iniciar sesión; no abre la ventana.
         bool startInTray = args.Contains(Autostart.TrayArgument, StringComparer.OrdinalIgnoreCase);

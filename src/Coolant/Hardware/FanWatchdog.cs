@@ -1,0 +1,142 @@
+using System.Diagnostics;
+
+namespace Coolant.Hardware;
+
+/// <summary>
+/// Vigilante de ventiladores: un segundo proceso (Coolant.exe --watchdog &lt;pid&gt;) que Coolant lanza al
+/// pasar a modo manual. Cubre lo que FanGuard no puede cubrir desde dentro de Coolant:
+///   - si Coolant muere sin ejecutar código (lo matan, o se cae de golpe) con los ventiladores en manual,
+///     el vigilante los vuelve a automático;
+///   - si Coolant se cuelga, el vigilante sigue mirando las temperaturas y vuelve a automático con los
+///     mismos límites que FanGuard.
+/// Solo usa la escritura de vuelta a automático (SetGamingFanBehavior modo 1), la reversión ya probada.
+/// Se cierra solo tras 30 s seguidos en automático; Coolant lo vuelve a lanzar si hace falta.
+/// Limitación: "Finalizar árbol de procesos" en el Administrador de tareas mata también al vigilante.
+/// </summary>
+public static class FanWatchdog
+{
+    public const string Argument = "--watchdog";
+    private const int PollMs = 2000;
+    private const int IdleExitMs = 30_000;
+
+    /// <summary>Punto de entrada del proceso vigilante. Devuelve el código de salida.</summary>
+    public static int Run(int parentPid)
+    {
+        Process? parent;
+        try { parent = Process.GetProcessById(parentPid); }
+        catch (ArgumentException) { parent = null; } // ya no existe
+
+        var wmi = AcerWmi.TryOpen();
+        if (wmi is null) { Log("vigilante: no se pudo abrir AcerGamingFunction"); return 2; }
+
+        using (wmi)
+        using (parent)
+        {
+            Log($"vigilante: iniciado, vigilando a Coolant (PID {parentPid})");
+            int idleMs = 0;
+            while (true)
+            {
+                bool parentGone = parent is null || parent.WaitForExit(PollMs);
+
+                (FanMode Cpu, FanMode Gpu) modes;
+                SensorSnapshot? s = null;
+                try
+                {
+                    modes = wmi.GetFanModes();
+                    if (!parentGone) s = wmi.ReadAll();
+                }
+                catch (Exception ex)
+                {
+                    // Si no podemos leer, lo seguro es pedir automático igualmente.
+                    Log($"vigilante: error de lectura ({ex.Message}); se pide automático por si acaso");
+                    TryRestore(wmi, "error de lectura");
+                    if (parentGone) return 1;
+                    continue;
+                }
+
+                bool manual = modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual;
+
+                if (parentGone)
+                {
+                    if (manual) TryRestore(wmi, "Coolant se cerró con los ventiladores en manual");
+                    Log("vigilante: Coolant ya no está; fin");
+                    return 0;
+                }
+
+                if (manual && s is { } snap &&
+                    ((snap.CpuTemp ?? 0) >= FanGuard.MaxCpuTempManual || (snap.GpuTemp ?? 0) >= FanGuard.MaxGpuTempManual))
+                {
+                    TryRestore(wmi, $"temperatura alta (CPU {snap.CpuTemp} °C, GPU {snap.GpuTemp} °C)");
+                }
+
+                idleMs = manual ? 0 : idleMs + PollMs;
+                if (idleMs >= IdleExitMs)
+                {
+                    Log("vigilante: 30 s en automático; fin");
+                    return 0;
+                }
+            }
+        }
+    }
+
+    private static void TryRestore(AcerWmi wmi, string reason)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            try
+            {
+                if (wmi.SetFanMode(FanMode.Auto))
+                {
+                    var m = wmi.GetFanModes();
+                    Log($"vigilante: ventiladores a automático ({reason}); estado leído: CPU {m.Cpu}, GPU {m.Gpu}");
+                    return;
+                }
+            }
+            catch (Exception ex) { Log($"vigilante: fallo al pedir automático: {ex.Message}"); }
+            Thread.Sleep(500);
+        }
+        Log($"vigilante: NO se pudo volver a automático tras 3 intentos ({reason})");
+    }
+
+    // ------------------------------------------------------------- lado de Coolant
+
+    private static Process? _child;
+
+    /// <summary>Lanza el vigilante si no está ya corriendo. Lo llama FanGuard al pasar a manual.</summary>
+    public static void EnsureRunning()
+    {
+        try
+        {
+            if (_child is { HasExited: false }) return;
+            _child?.Dispose();
+            string exe = Environment.ProcessPath ?? Application.ExecutablePath;
+            // Coolant ya es administrador: el hijo hereda la elevación sin aviso de UAC.
+            _child = Process.Start(new ProcessStartInfo(exe, $"{Argument} {Environment.ProcessId}")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+        }
+        catch (Exception ex) { Debug.WriteLine(ex); Log($"coolant: no se pudo lanzar el vigilante: {ex.Message}"); }
+    }
+
+    public static bool IsRunning => _child is { HasExited: false };
+
+    // ------------------------------------------------------------- registro
+
+    public static string LogPath { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "coolant.log");
+
+    public static void Log(string line)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            var info = new FileInfo(LogPath);
+            if (info.Exists && info.Length > 256 * 1024) info.Delete(); // que no crezca sin límite
+            File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{Environment.ProcessId}] {line}{Environment.NewLine}");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}
