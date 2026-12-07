@@ -30,9 +30,11 @@ public sealed class FanGuard : IDisposable
         SystemEvents.SessionEnding += OnExit;
     }
 
-    public bool SetManual(int percent)
+    public bool SetManual(int percent) => SetManual(percent, percent);
+
+    public bool SetManual(int cpuPercent, int gpuPercent)
     {
-        bool ok = _wmi.SetFanMode(FanMode.Manual) && _wmi.SetFanSpeed(percent);
+        bool ok = _wmi.SetFanMode(FanMode.Manual) && _wmi.SetFanSpeeds(cpuPercent, gpuPercent);
         if (!ok) { RestoreAuto(); return false; }
         ManualActive = true;
         Interlocked.Exchange(ref _restored, 0);
@@ -40,11 +42,13 @@ public sealed class FanGuard : IDisposable
         return true;
     }
 
-    public bool SetSpeed(int percent)
+    public bool SetSpeed(int percent) => SetSpeeds(percent, percent);
+
+    public bool SetSpeeds(int cpuPercent, int gpuPercent)
     {
         if (!ManualActive) return false;
         FanWatchdog.EnsureRunning(); // si se cerró por inactividad o lo mataron, se relanza
-        return _wmi.SetFanSpeed(percent);
+        return _wmi.SetFanSpeeds(cpuPercent, gpuPercent);
     }
 
     /// <summary>
