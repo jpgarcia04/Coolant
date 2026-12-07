@@ -52,6 +52,9 @@ dotnet run -c Release
   - Pendiente: probar Silenciosa/Agresiva, la vuelta a Automático y ajustar los preajustes con uso real.
 - 2026-12-07: tabla de curvas del firmware (`Get/SetGamingFanTable`): no hay documentación pública del formato y `GetGamingFanTable()` solo devuelve `0x1`. Script de solo lectura `scripts/probe/08-sondear-tabla-ventiladores.ps1` para ver su firma. No hace falta para las curvas propias.
 - 2026-12-07: encontrado **OpenSense** (github.com/archivesteak/opensense), alternativa abierta a NitroSense para Windows (GPL-3.0, .NET 10, WinAppSDK, servicio en segundo plano y driver PawnIO para la temperatura de la CPU). Hace curvas, modos, RGB, batería, etc. No se ha copiado nada de su código; si algún día se reutiliza, Coolant pasaría a GPL-3.0. Tiene un issue abierto del ANV15-51 con BIOS V1.60 sobre el ventilador de la GPU a tope de vez en cuando (no leído en detalle).
+- 2026-12-07: **tecla Nitro, investigación**. Dos proyectos abiertos la tratan como tecla de teclado, no como evento WMI: llega con código virtual `0xFF` y un código de rastreo propio (Win11-Key-Remapper-Acer-Nitrosense dice 175; acer_control dice `0x75` extendido, según el modelo). Si un gancho de teclado de bajo nivel (`WH_KEYBOARD_LL`) se la traga, NitroSense no se abre, según el primero. Eso permitiría que Coolant la use sin tocar nada de Acer. No verificado en el ANV15-51. Script de solo lectura `scripts/probe/09-escuchar-tecla-nitro.ps1`: escucha 25 s los eventos WMI de Acer y, del teclado, solo VK `0xFF` o los códigos `0x75`/`0xAF` (no registra lo que se escribe, no bloquea nada).
+  - Plan si llega por teclado: gancho en Coolant que reconoce VK + código de rastreo exactos (hay otras teclas Acer con VK `0xFF`, como el bloqueo de Win), se traga la pulsación y abre o cierra la ventana de Coolant. Desactivable, para volver a NitroSense.
+  - Si solo llega por WMI: Coolant puede escucharla, pero no impedir que el servicio de Acer abra NitroSense. Habría que buscar otra vía.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
@@ -59,7 +62,7 @@ dotnet run -c Release
 1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
 2. Correr `scripts/probe/08-sondear-tabla-ventiladores.ps1` (solo lectura) para ver la firma de la tabla del firmware.
 3. Probar las curvas en el portátil y ajustar los preajustes con medidas reales (ruido y temperaturas). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
-4. Investigar la recepción del evento de la tecla Nitro en Windows.
+4. Tecla Nitro: correr el script 09 en el portátil y, según el resultado, implementar el gancho en Coolant.
 5. Hacer configurable el atajo (ahora fijo en el código).
 
 ## Decisiones
