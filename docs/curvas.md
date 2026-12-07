@@ -8,7 +8,7 @@ Resumen:
 
 - Los límites de Coolant (CPU 90 °C, GPU 85 °C) están bien elegidos. El de la CPU **se va a superar en ráfagas aunque los ventiladores vayan al 100 %**, porque así trabaja este procesador también con la curva de Acer. No es peligroso: FanGuard devuelve el control al firmware, que a esas temperaturas pone los ventiladores al máximo.
 - Los preajustes v1 no eran disparatados. La v2 cambia sobre todo la parte baja: un tramo plano al 30 % para que los picos de temperatura de la CPU al abrir programas no aceleren los ventiladores.
-- Lo que no se puede saber sin medir: qué RPM da cada % (y si el firmware redondea), qué curva usa Acer en Automático en cada perfil, y qué ruido hace cada velocidad en este portátil concreto. Para eso están los scripts 12 (solo lectura) y 13 (escritura ya probada, necesita OK).
+- Ya medido (script 13): qué RPM da cada % y que el firmware no redondea. Falta medir qué curva usa Acer en Automático en cada perfil (script 12, solo lectura). El ruido absoluto no se pudo medir con el móvil; se usa la ley de los ventiladores con las RPM reales.
 
 ## 1. El hardware
 
@@ -63,7 +63,25 @@ Lo que se sabe de este modelo:
 
 Notebookcheck y LaptopMedia miden con unidades y métodos distintos, así que estas cifras orientan pero no se pueden mezclar con precisión.
 
-Con las tres medidas de JP, el ventilador de la CPU da más o menos **RPM ≈ 80 × % + 250**: 30 % ≈ 2650 RPM y 45 % ≈ 3850 RPM. Es una estimación con tres puntos; el script 13 la sustituye por la tabla real.
+**Barrido medido en el portátil de JP** (script 13, 2026-12-07, en reposo, 20 s por paso, mediana de los últimos 5 s):
+
+| % | RPM CPU | RPM GPU | +dB teóricos sobre el 30 % (ventilador CPU) | dB medidos (móvil, sin calibrar) |
+|---|---|---|---|---|
+| 30 | 2570 | 2478 | 0 | 45 |
+| 35 | 2994 | 2863 | +3,3 | 45 |
+| 40 | 3433 | 3237 | +6,3 | 46 |
+| 45 | 3823 | 3575 | +8,6 | 46 |
+| 50 | 4195 | 3978 | +10,6 | 46 |
+| 60 | 4979 | 4647 | +14,4 | 47 |
+| 70 | 5674 | 5284 | +17,2 | 48 |
+| 80 | 6417 | 5907 | +19,9 | 49 |
+| 90 | 7116 | 6455 | +22,1 | 50 |
+| 100 | 7840 | 7092 | +24,2 | 51 |
+
+- Casi lineal: **CPU ≈ 74,7 × % + 421 RPM**, **GPU ≈ 65,6 × % + 617 RPM** (error máximo ~100 RPM).
+- **El firmware respeta los valores intermedios** (35 % y 45 % dan RPM propias): no redondea a decenas como el AN515-57. Las curvas pueden usar cualquier %.
+- El máximo real es 7840 / 7092 RPM, algo más que los ~7000 de LaptopMedia.
+- Los dB del móvil no sirven por debajo del 60 %: el ruido de fondo (portátil en reposo en automático) ya marcaba 46 dB, así que el sonómetro no distingue nada por debajo de eso. Del 30 al 100 % la teoría da +24 dB y el móvil midió +6. Se usan los dB teóricos (columna 4) para comparar curvas.
 
 Consecuencias:
 
@@ -74,7 +92,7 @@ Consecuencias:
 Cómo crece el ruido con la velocidad: por las leyes de los ventiladores, el caudal crece con las RPM y la presión con su cuadrado; aplicadas a la fórmula de potencia sonora de un ventilador (*L = 40 + 10 log Q + 20 log p*, Engineering ToolBox), el ruido sube unos **50 · log10(RPM2 / RPM1) dB**. En la práctica:
 
 - +10 % de RPM ≈ +2 dB. Doblar las RPM ≈ +15 dB.
-- Del 30 al 45 % (≈ 2650 → 3850 RPM) hay unos +8 dB: es el salto que más se nota. Por eso la parte baja de la curva importa tanto.
+- Del 30 al 45 % (2570 → 3823 RPM medidos) hay unos +8,6 dB: es el salto que más se nota. Por eso la parte baja de la curva importa tanto.
 - Es una aproximación (no cuenta el ruido tonal ni el de la carcasa); el sonómetro del script 13 manda.
 
 ### Refrigeración compartida
@@ -146,7 +164,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 Lo mínimo que ya sirve: `reposo` y `jugar` con tu perfil habitual. Se puede parar con Ctrl+C y el CSV queda guardado.
 
-### Paso B: RPM y ruido frente a % (escritura ya probada, necesita OK)
+### Paso B: RPM y ruido frente a % (hecho el 2026-12-07, resultados en la sección 1)
 
 `scripts/escritura/13-barrido-ventiladores.ps1 -Confirmo -PedirRuido` pone los dos ventiladores al 30, 35, 40, 45, 50, 60, 70, 80, 90 y 100 % (20 s cada uno), apunta las RPM y te pide los dB que marque una app de sonómetro en el móvil. Usa solo las escrituras ya aprobadas (modo manual, velocidad y vuelta a automático), prueba la vuelta a automático primero y siempre termina en automático. Aborta si la CPU pasa de 85 °C o la GPU de 80 °C. Dura unos 5 minutos, con el portátil en reposo.
 
@@ -160,11 +178,11 @@ La carpeta `Escritorio\coolant-probe` (los `12-curva-*.csv` y `13-barrido-*.csv`
 
 ### Cómo se convierte en la v3
 
-1. Con el barrido, traducir las RPM de la curva de fábrica a %.
+1. Con el barrido (sección 1), traducir las RPM de la curva de fábrica a %: % ≈ (RPM − 421) / 74,7 para la CPU y (RPM − 617) / 65,6 para la GPU.
 2. **Equilibrada v3** ≈ la curva de fábrica de Equilibrado, sin los picos (tramo plano abajo) y con el mismo ruido en juego.
 3. **Agresiva v3** ≈ la de Rendimiento en juego, pero sin el 45-50 % en reposo.
 4. **Silenciosa v3**: el % máximo con un ruido aceptable para JP (por ejemplo, ≤ 40 dB en el sonómetro), comprobando con el registro que las temperaturas en juego no se acercan a los límites.
-5. Si el firmware redondea a decenas, usar solo múltiplos de 10 y subir `MinChange` del controlador a 10.
+5. El firmware no redondea (medido), así que `MinChange` = 2 sirve.
 6. Si el registro muestra que Acer mueve los dos ventiladores juntos, valorar `máx(propia, otra − margen)`.
 
 ## 6. Recomendaciones para la app (no aplicadas aquí)
