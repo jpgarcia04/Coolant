@@ -19,6 +19,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly FanCurveController _curves;
     private readonly IReadOnlyList<CurveSet> _curveSets;
     private readonly string? _curveLoadError;
+    private bool _curveAutoNotified; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
@@ -188,6 +189,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnCurveRequested(string name)
     {
+        _curveAutoNotified = false;
         var set = _curveSets.FirstOrDefault(c => c.Name == name);
         bool ok = false;
         if (set is not null)
@@ -243,8 +245,10 @@ internal sealed class TrayContext : ApplicationContext
         {
             if (!curve) _form.SetFanManualUi(false);
             UpdateInterval();
-            Notify(curve ? "Los ventiladores han vuelto a automático; la curva queda en pausa."
-                         : "Los ventiladores han vuelto a automático.", ToolTipIcon.Info);
+            if (!curve || !_curveAutoNotified)
+                Notify(curve ? "Los ventiladores han vuelto a automático; la curva queda en pausa."
+                             : "Los ventiladores han vuelto a automático.", ToolTipIcon.Info);
+            _curveAutoNotified |= curve;
             notified = true;
         }
 
@@ -252,9 +256,13 @@ internal sealed class TrayContext : ApplicationContext
         {
             if (!curve) _form.SetFanManualUi(false);
             UpdateInterval();
-            Notify($"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C): ventiladores en automático." +
-                   (curve ? " La curva sigue cuando baje." : ""),
-                ToolTipIcon.Warning);
+            // Con curva y carga fuerte esto pasa a menudo (la CPU llega a 96-97 °C en ráfagas aunque los
+            // ventiladores vayan al 100 %), así que solo se avisa la primera vez. Ver docs/curvas.md.
+            if (!curve || !_curveAutoNotified)
+                Notify($"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C): ventiladores en automático." +
+                       (curve ? " La curva sigue cuando baje; no volveré a avisar de esto mientras siga la curva." : ""),
+                    ToolTipIcon.Warning);
+            _curveAutoNotified |= curve;
             notified = true;
         }
 
@@ -264,8 +272,7 @@ internal sealed class TrayContext : ApplicationContext
                 Notify("Falta una temperatura: ventiladores en automático y la curva en pausa.", ToolTipIcon.Warning);
                 break;
             case FanCurveController.Change.Resumed:
-                Notify($"Temperatura normal: vuelve la curva {_curves.Active?.Name}.", ToolTipIcon.Info);
-                break;
+                break; // en silencio: el texto junto a la curva ya lo muestra
             case FanCurveController.Change.Failed:
                 _form.SetFanManualUi(false);
                 UpdateInterval();
