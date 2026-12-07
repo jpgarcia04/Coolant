@@ -23,7 +23,14 @@ internal sealed class TrayContext : ApplicationContext
     private readonly NitroKeyHook _nitroKey;
     private readonly ToolStripMenuItem _nitroKeyItem = new() { Text = "Tecla NitroSense abre Coolant" };
     private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
-    private bool _curveAutoNotified; // con curva, avisar solo la primera vez que se vuelve a auto
+    private bool _curveAutoNotified;
+    // Suspensión: al suspender se para todo (lecturas WMI y gancho de teclado) y al despertar se espera
+    // ResumeDelayMs antes de volver, para no competir con Windows y los servicios de Acer justo en ese momento.
+    private const int ResumeDelayMs = 8000;
+    private readonly System.Windows.Forms.Timer _resumeDelay = new() { Interval = ResumeDelayMs };
+    private bool _suspended;
+    private bool _yieldingToNitroSense;
+    private readonly PowerWatcher _power; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
@@ -113,6 +120,10 @@ internal sealed class TrayContext : ApplicationContext
         _form.SetStartupTime(startup.Elapsed);
         _timer.Start();
 
+        _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();
+        _power = new PowerWatcher();
+        _power.Changed += OnPowerChanged;
+
         if (_curveLoadError is not null) Notify(_curveLoadError, ToolTipIcon.Warning);
 
         if (_batteryHotkey is { Registered: false })
@@ -138,6 +149,78 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         OnBatteryLimitRequested(!current.Value);
+    }
+
+    /// <summary>
+    /// Suspensión o pantalla apagada: se paran las lecturas, se quita el gancho y, si los ventiladores estaban
+    /// en manual o con curva, se devuelven al firmware (vuelta a automático, la reversión ya probada), porque
+    /// Windows puede congelar Coolant y nadie vigilaría la temperatura. Sesión bloqueada: solo se quita el gancho
+    /// (si Windows congelara Coolant con el gancho puesto, el teclado se atascaría en la pantalla de bloqueo).
+    /// Al volver se espera ResumeDelayMs; la curva se reanuda sola (estaba en pausa).
+    /// </summary>
+    private void OnPowerChanged()
+    {
+        bool sleep = _power.Suspended || _power.DisplayOff;
+        bool quiet = sleep || _power.Locked;
+        FanWatchdog.Log($"coolant: energía: suspendido={_power.Suspended} pantalla_apagada={_power.DisplayOff} bloqueado={_power.Locked}");
+
+        if (quiet)
+        {
+            _resumeDelay.Stop();
+            _learnTimeout.Stop();
+            _nitroKey.Uninstall();
+        }
+        if (sleep && !_suspended)
+        {
+            _suspended = true;
+            _timer.Stop();
+            if (_fans.ManualActive)
+            {
+                if (_curves.Active is not null) _curves.Pause();
+                else _form.SetFanManualUi(false);
+                _fans.RestoreAuto();
+                FanWatchdog.Log("coolant: ventiladores devueltos a automático antes de dormir");
+            }
+        }
+        if (!quiet)
+        {
+            _resumeDelay.Stop();
+            _resumeDelay.Start(); // el resto, pasados unos segundos
+        }
+    }
+
+    private void OnResumeDelayElapsed()
+    {
+        _resumeDelay.Stop();
+        if (_power.Suspended || _power.DisplayOff || _power.Locked) return;
+        if (_settings.NitroKeyEnabled && _settings.NitroKeyScan is uint scan && !_nitroKey.Installed)
+        {
+            _nitroKey.Key = (scan, _settings.NitroKeyExtended);
+            _nitroKeyItem.Checked = _nitroKey.Install();
+        }
+        if (_suspended)
+        {
+            _suspended = false;
+            _timer.Start();
+            Refresh();
+        }
+        FanWatchdog.Log("coolant: de vuelta tras la pausa por energía");
+    }
+
+    private static bool NitroSenseWindowOpen()
+    {
+        bool open = false;
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (!open && p.ProcessName.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
+                    open = true;
+            }
+            catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
+            finally { p.Dispose(); }
+        }
+        return open;
     }
 
     private void ToggleNitroKey()
@@ -239,6 +322,7 @@ internal sealed class TrayContext : ApplicationContext
     private void OnFanRequested(bool manual, int percent)
     {
         _curves.Stop();
+        _yieldingToNitroSense = false;
         bool ok;
         try { ok = manual ? (_fans.ManualActive ? _fans.SetSpeed(percent) : _fans.SetManual(percent)) : _fans.RestoreAuto(); }
         catch (Exception ex) { Debug.WriteLine(ex); _fans.RestoreAuto(); ok = false; }
@@ -292,16 +376,48 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     private void UpdateInterval() =>
-        _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null ? FastMs : SlowMs;
+        _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null || _yieldingToNitroSense ? FastMs : SlowMs;
 
     private void Refresh()
     {
+        // Convivencia: mientras la ventana de NitroSense esté abierta, Coolant se aparta del todo. Le deja los
+        // ventiladores al firmware y deja de leer WMI. En las pruebas del 2026-12-07, NitroSense se quedaba en
+        // blanco con los ventiladores en manual, y se congelaba si Coolant leía a la vez (los dos usan los
+        // mismos métodos del firmware).
+        bool nsOpen = NitroSenseWindowOpen();
+        if (nsOpen)
+        {
+            if (!_yieldingToNitroSense)
+            {
+                _yieldingToNitroSense = true;
+                if (_fans.ManualActive)
+                {
+                    if (_curves.Active is not null) _curves.Pause(); else _form.SetFanManualUi(false);
+                    _fans.RestoreAuto();
+                }
+                UpdateInterval();
+                _tray.Text = "Coolant: en pausa mientras NitroSense está abierto";
+                if (_curves.Active is not null) _form.SetCurveInfo("en pausa (NitroSense abierto)");
+                Notify("NitroSense está abierto: Coolant se aparta (ventiladores en automático) hasta que lo cierres.", ToolTipIcon.Info);
+            }
+            return;
+        }
+        bool justReturned = _yieldingToNitroSense;
+        _yieldingToNitroSense = false;
+
         SensorSnapshot s;
         try { s = _wmi.ReadAll(); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
 
         bool curve = _curves.Active is not null;
         bool notified = false;
+        if (justReturned)
+        {
+            UpdateInterval();
+            Notify(curve ? "NitroSense cerrado: vuelve la curva." : "NitroSense cerrado: Coolant vuelve a leer.", ToolTipIcon.Info);
+            notified = true;
+        }
+
         if (_fans.SyncWithFirmware(s))
         {
             if (!curve) _form.SetFanManualUi(false);
@@ -364,6 +480,8 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _power.Dispose();
+        _resumeDelay.Stop();
         _timer.Stop();
         _batteryHotkey?.Dispose();
         _learnTimeout.Stop();
