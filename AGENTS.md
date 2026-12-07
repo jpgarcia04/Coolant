@@ -17,6 +17,16 @@ El código habla con el firmware de un portátil real, el único que tiene JP. U
 5. **NitroSense sigue instalado** hasta que Coolant funcione. No proponer desinstalarlo ni desactivar sus servicios. Documentar cómo convivir con ellos.
 6. Los scripts que solo leen llevan `solo lectura` en su cabecera. Un script que escribe va en otra carpeta, nunca mezclado.
 
+## Rendimiento (que Coolant nunca ralentice el portátil)
+
+Cada consulta WMI de Acer la ejecuta el controlador embebido del portátil. Muchas, o muy seguidas, se pueden notar como tirones. Reglas:
+
+1. **Mínimas consultas.** Con la ventana cerrada solo se lee lo imprescindible (temperaturas y, si Coolant controla los ventiladores, su modo). RPM, perfil y demás, solo con la ventana abierta. Nada de sondear "por si acaso".
+2. **Nada pesado en el hilo de la interfaz ni en el gancho de teclado.** El gancho solo compara y pasa el trabajo a otro hilo; vive en su propio hilo.
+3. **Quieto cuando no hace falta:** al suspender, con la pantalla apagada o bloqueado, y con NitroSense abierto.
+4. **Medir antes de añadir.** `coolant.log` guarda cada 5 min un resumen de consultas (cuántas, media, máximo y lentas ≥250 ms). Cualquier función nueva que consulte el firmware tiene que mostrar en ese resumen que no sube la carga sin motivo.
+5. Si JP nota tirones o lentitud, lo primero es comprobar si siguen **con Coolant cerrado**, y mirar `coolant.log`.
+
 ## Forma de trabajar
 
 - **El contexto vive en el repo.** Al terminar cada sesión o hilo, actualiza [docs/estado.md](docs/estado.md) con lo hecho, lo pendiente y las decisiones tomadas, de modo que otro agente retome sin que JP tenga que explicar nada.

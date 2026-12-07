@@ -56,7 +56,13 @@ internal sealed class PowerWatcher : NativeWindow, IDisposable
                 case PBT_POWERSETTINGCHANGE when m.LParam != IntPtr.Zero:
                     var s = Marshal.PtrToStructure<POWERBROADCAST_SETTING>(m.LParam);
                     if (s.PowerSetting == GUID_CONSOLE_DISPLAY_STATE)
+                    {
+                        // Con la pantalla encendida el equipo está despierto seguro: si el aviso de reanudación
+                        // no llegó (pasa con Modern Standby), no nos quedamos "suspendidos" para siempre.
+                        if (s.Data != 0) _suspendedField = false;
                         Set(ref _displayOffField, s.Data == 0); // 0 apagada, 1 encendida, 2 atenuada
+                        Refresh();
+                    }
                     break;
             }
             m.Result = (IntPtr)1;
@@ -70,6 +76,12 @@ internal sealed class PowerWatcher : NativeWindow, IDisposable
     {
         if (field == value) return;
         field = value;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        if (Suspended == _suspendedField && DisplayOff == _displayOffField && Locked == _lockedField) return;
         Suspended = _suspendedField;
         DisplayOff = _displayOffField;
         Locked = _lockedField;

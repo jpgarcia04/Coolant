@@ -30,6 +30,9 @@ public sealed class BatteryWmi : IDisposable
     /// <summary>true = límite del 80 % activo; null si el firmware no lo soporta o falla.</summary>
     public bool? GetLimit80()
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
         using var inParams = _instance.GetMethodParameters("GetBatteryHealthControlStatus");
         inParams["uBatteryNo"] = (byte)1;
         inParams["uFunctionQuery"] = (byte)1;
@@ -40,6 +43,8 @@ public sealed class BatteryWmi : IDisposable
         if ((list & 0x01) == 0) return null;
         var status = (byte[])outParams["uFunctionStatus"];
         return status.Length > 0 && status[0] != 0;
+        }
+        finally { CallStats.Record("GetBatteryHealthControlStatus", t0); }
     }
 
     /// <summary>Activa o desactiva el límite. El éxito se comprueba releyendo el estado.</summary>
