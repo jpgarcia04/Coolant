@@ -25,7 +25,8 @@ dotnet run -c Release
 
 - 2026-12-04: la app ya **cambia de perfil** (botones, solo los que anuncia el firmware) y **controla los ventiladores** (Automático / Manual 30-100 %). `FanGuard` vuelve a automático al salir, ante excepciones, al cerrar sesión, y si en manual la CPU llega a 90 °C o la GPU a 85 °C. El menú de la bandeja tiene "Ventiladores en automático". Sin compilar en el entorno de Claude.
 - Limitación conocida: si se mata el proceso de Coolant con los ventiladores en manual, se quedan en manual. Pendiente: un vigilante (por ejemplo, una tarea programada que vuelva a auto si Coolant no está corriendo).
-- 2026-12-04: preparado `scripts/escritura/07-probar-bateria.ps1` (cambia el modo salud al contrario, vigila y restaura). Pendiente del OK de JP. Después del OK y de la prueba, se añade el interruptor 80/100 a la app.
+- 2026-12-04: preparado `scripts/escritura/07-probar-bateria.ps1` (cambia el modo salud al contrario, vigila y restaura). Corrido con OK de JP el 2026-12-07: al quitar el límite empezó a cargar (~36 W, de 79 a 80 %); restaurado y verificado. `uReturn` = 0 en ambos sentidos.
+- 2026-12-07: la app tiene el interruptor **Carga máxima 80 % / 100 %** (ventana y menú de la bandeja), por `BatteryWmi`. Sin compilar en el entorno de Claude.
 
 
 1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?

@@ -25,9 +25,10 @@ internal static class Program
             return;
         }
 
+        var battery = BatteryWmi.TryOpen(); // null si este equipo no tiene BatteryControl
         using (wmi)
         {
-            Application.Run(new TrayContext(wmi, startup));
+            Application.Run(new TrayContext(wmi, battery, startup));
         }
     }
 }

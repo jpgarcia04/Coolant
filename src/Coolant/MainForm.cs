@@ -39,10 +39,14 @@ internal sealed class MainForm : Form
 
     public event Action<PerformanceProfile>? ProfileRequested;
     public event Action<bool, int>? FanRequested; // (manual, porcentaje)
+    public event Action<bool>? BatteryLimitRequested; // true = límite 80 %
+
+    private readonly RadioButton _bat80 = new() { Text = "80 % (cuida la batería)", AutoSize = true, Appearance = Appearance.Button };
+    private readonly RadioButton _bat100 = new() { Text = "100 %", AutoSize = true, Appearance = Appearance.Button };
 
     public bool AllowClose { get; set; }
 
-    public MainForm(byte supportedProfiles)
+    public MainForm(byte supportedProfiles, bool batterySupported)
     {
         Text = "Coolant";
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -101,6 +105,18 @@ internal sealed class MainForm : Form
             if (_fanManual.Checked) FanRequested?.Invoke(true, _fanSpeed.Value);
         };
 
+        // Batería
+        if (batterySupported)
+        {
+            root.Controls.Add(MakeHeader("Carga máxima"));
+            var bat = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            bat.Controls.Add(_bat80);
+            bat.Controls.Add(_bat100);
+            root.Controls.Add(bat);
+            _bat80.CheckedChanged += (_, _) => { if (_bat80.Checked && !_updating) BatteryLimitRequested?.Invoke(true); };
+            _bat100.CheckedChanged += (_, _) => { if (_bat100.Checked && !_updating) BatteryLimitRequested?.Invoke(false); };
+        }
+
         root.Controls.Add(_self);
         Controls.Add(root);
     }
@@ -113,6 +129,14 @@ internal sealed class MainForm : Form
         _updating = true;
         (manual ? _fanManual : _fanAuto).Checked = true;
         _fanSpeed.Enabled = manual;
+        _updating = false;
+    }
+
+    public void SetBatteryLimitUi(bool? limit80)
+    {
+        if (limit80 is null) return;
+        _updating = true;
+        (limit80.Value ? _bat80 : _bat100).Checked = true;
         _updating = false;
     }
 

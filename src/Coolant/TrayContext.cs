@@ -15,18 +15,23 @@ internal sealed class TrayContext : ApplicationContext
 
     private readonly AcerWmi _wmi;
     private readonly FanGuard _fans;
+    private readonly BatteryWmi? _battery;
+    private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly NotifyIcon _tray;
     private readonly MainForm _form;
     private readonly System.Windows.Forms.Timer _timer;
 
-    public TrayContext(AcerWmi wmi, Stopwatch startup)
+    public TrayContext(AcerWmi wmi, BatteryWmi? battery, Stopwatch startup)
     {
         _wmi = wmi;
+        _battery = battery;
         _fans = new FanGuard(wmi);
         _timer = new System.Windows.Forms.Timer { Interval = FastMs };
         _timer.Tick += (_, _) => Refresh();
 
-        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0);
+        bool? limit = ReadBatteryLimit();
+        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null);
+        _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
         _form.ProfileRequested += OnProfileRequested;
         _form.FanRequested += OnFanRequested;
@@ -34,6 +39,11 @@ internal sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => ShowForm());
         menu.Items.Add("Ventiladores en automático", null, (_, _) => OnFanRequested(false, 0));
+        if (limit is not null)
+        {
+            _batteryItem.Click += (_, _) => OnBatteryLimitRequested(!(ReadBatteryLimit() ?? true));
+            menu.Items.Add(_batteryItem);
+        }
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
@@ -50,6 +60,7 @@ internal sealed class TrayContext : ApplicationContext
         var modes = wmi.GetFanModes();
         _form.SetFanManualUi(modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual);
 
+        ShowBatteryLimit(limit);
         Refresh();
         ShowForm();
         _form.SetStartupTime(startup.Elapsed);
@@ -74,6 +85,28 @@ internal sealed class TrayContext : ApplicationContext
         _form.SetFanManualUi(_fans.ManualActive);
         UpdateInterval();
         Refresh();
+    }
+
+    private bool? ReadBatteryLimit()
+    {
+        try { return _battery?.GetLimit80(); }
+        catch (Exception ex) { Debug.WriteLine(ex); return null; }
+    }
+
+    private void ShowBatteryLimit(bool? limit80)
+    {
+        _form.SetBatteryLimitUi(limit80);
+        _batteryItem.Text = limit80 == false ? "Limitar carga al 80 %" : "Carga al 100 % (quitar límite)";
+    }
+
+    private void OnBatteryLimitRequested(bool limit80)
+    {
+        bool ok;
+        try { ok = _battery?.SetLimit80(limit80) ?? false; }
+        catch (Exception ex) { Debug.WriteLine(ex); ok = false; }
+        if (!ok) _tray.ShowBalloonTip(3000, "Coolant", "No se pudo cambiar el límite de carga.", ToolTipIcon.Warning);
+        else _tray.ShowBalloonTip(2000, "Coolant", limit80 ? "Carga limitada al 80 %." : "Cargando hasta el 100 %.", ToolTipIcon.Info);
+        ShowBatteryLimit(ReadBatteryLimit());
     }
 
     private void UpdateInterval() => _timer.Interval = _form.Visible || _fans.ManualActive ? FastMs : SlowMs;
@@ -116,6 +149,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         _timer.Stop();
         _fans.Dispose(); // vuelve a automático si estaba en manual
+        _battery?.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         _form.AllowClose = true;

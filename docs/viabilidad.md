@@ -132,6 +132,15 @@ Con el OK de JP, `scripts/escritura/06-probar-ventiladores.ps1 -Confirmo` (80 %,
 
 Otras lecturas (script 05): `GetGamingFanSpeed` devuelve 90 % estando en auto (no es la velocidad real). `GetGamingFanTable()` devuelve `0x1`: formato desconocido, quizá un indicador de "tabla activa". Las curvas propias se pueden implementar en la app (leer temperatura → fijar %), sin depender de `SetGamingFanTable`.
 
+## 9. Límite de carga de batería (2026-12-07)
+
+Con el OK de JP, `scripts/escritura/07-probar-bateria.ps1 -Confirmo`, enchufado al 79 %:
+- `SetBatteryHealthControl(mask 0x01, status 0)` → `uReturn = 0`; relectura: límite desactivado. La batería empezó a cargar a ~36 W en unos 6 s.
+- Restaurado con `status 1` → `uReturn = 0`, verificado.
+- 30 s sin que ningún servicio de Acer pisara el ajuste.
+
+**El interruptor 80/100 funciona en Windows**, por la misma interfaz que Acer Care Center.
+
 ## Fuentes
 
 - Driver `acer-wmi` del kernel Linux (rama principal, leído el 2026-12-03): https://github.com/torvalds/linux/blob/master/drivers/platform/x86/acer-wmi.c
