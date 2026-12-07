@@ -40,11 +40,12 @@ dotnet run -c Release
   - Aviso propio en pantalla (`OsdForm`, abajo en el centro, sin robar el foco) para toda la información; los avisos importantes van además a las notificaciones de Windows.
   - Abrir `Coolant.exe` con la app ya en marcha muestra su ventana (evento con nombre `Local\Coolant.Show`).
   - Arranque: 1072 ms la primera vez desde Program Files (antes 552 ms con `dotnet run`); pendiente medir una segunda apertura.
+  - Probado por JP el 2026-12-07: el aviso en pantalla sale con el atajo y reabrir el .exe muestra la ventana.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
 
-1. Probar en el portátil: el aviso en pantalla del atajo, reabrir el .exe con la app en la bandeja y la tarea programada (JP ya la activó; falta cerrar sesión y comprobar que Coolant aparece sin aviso de UAC).
+1. Probar la tarea programada: JP ya la activó; falta cerrar sesión y comprobar que Coolant aparece en la bandeja sin aviso de UAC.
 2. Vigilante de ventiladores: si se mata Coolant en manual, volver a auto (por ejemplo, otra tarea programada o un servicio mínimo).
 3. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
 4. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
