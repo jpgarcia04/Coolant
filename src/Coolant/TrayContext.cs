@@ -19,6 +19,10 @@ internal sealed class TrayContext : ApplicationContext
     private readonly FanCurveController _curves;
     private readonly IReadOnlyList<CurveSet> _curveSets;
     private readonly string? _curveLoadError;
+    private readonly Settings _settings = Settings.Load();
+    private readonly NitroKeyHook _nitroKey;
+    private readonly ToolStripMenuItem _nitroKeyItem = new() { Text = "Tecla NitroSense abre Coolant" };
+    private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
     private bool _curveAutoNotified; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
@@ -48,6 +52,17 @@ internal sealed class TrayContext : ApplicationContext
         _form.ProfileRequested += OnProfileRequested;
         _form.FanRequested += OnFanRequested;
 
+        // Tecla NitroSense (se crea tras el formulario: necesita el contexto de sincronización de la interfaz).
+        _nitroKey = new NitroKeyHook();
+        _nitroKey.Pressed += ToggleForm;
+        _nitroKey.Learned += OnNitroKeyLearned;
+        _learnTimeout.Tick += (_, _) => OnNitroKeyLearnTimeout();
+        if (_settings.NitroKeyEnabled && _settings.NitroKeyScan is uint scan)
+        {
+            _nitroKey.Key = (scan, _settings.NitroKeyExtended);
+            _nitroKeyItem.Checked = _nitroKey.Install();
+        }
+
         // Si se vuelve a abrir Coolant.exe con la app ya en marcha, la otra instancia avisa por
         // showSignal y aquí se muestra la ventana. El handle se crea ya para poder usar BeginInvoke
         // aunque la ventana no se haya mostrado nunca (arranque con --tray).
@@ -71,6 +86,8 @@ internal sealed class TrayContext : ApplicationContext
             if (_batteryHotkey.Registered) _batteryItem.ShortcutKeyDisplayString = _batteryHotkey.Description;
         }
         menu.Items.Add(new ToolStripSeparator());
+        _nitroKeyItem.Click += (_, _) => ToggleNitroKey();
+        menu.Items.Add(_nitroKeyItem);
         _autostartItem.Click += (_, _) => ToggleAutostart();
         menu.Items.Add(_autostartItem);
         menu.Opening += (_, _) => _autostartItem.Checked = Autostart.GetState() == Autostart.State.On;
@@ -121,6 +138,50 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         OnBatteryLimitRequested(!current.Value);
+    }
+
+    private void ToggleNitroKey()
+    {
+        if (_nitroKeyItem.Checked || _nitroKey.Learning)
+        {
+            _learnTimeout.Stop();
+            _nitroKey.Uninstall();
+            _nitroKeyItem.Checked = false;
+            _settings.NitroKeyEnabled = false;
+            _settings.Save();
+            Notify("La tecla NitroSense vuelve a abrir NitroSense.", ToolTipIcon.Info);
+            return;
+        }
+
+        if (!_nitroKey.Install())
+        {
+            Notify("No se pudo instalar el gancho de teclado.", ToolTipIcon.Warning);
+            return;
+        }
+        _nitroKey.StartLearning();
+        _learnTimeout.Start();
+        Notify("Pulsa ahora la tecla NitroSense (tienes 10 segundos).", ToolTipIcon.Info);
+    }
+
+    private void OnNitroKeyLearned(uint scan, bool extended)
+    {
+        _learnTimeout.Stop();
+        _settings.NitroKeyEnabled = true;
+        _settings.NitroKeyScan = scan;
+        _settings.NitroKeyExtended = extended;
+        _settings.Save();
+        _nitroKeyItem.Checked = true;
+        Notify($"Tecla aprendida (código 0x{scan:X}{(extended ? ", extendida" : "")}). Ahora abre Coolant.", ToolTipIcon.Info);
+    }
+
+    private void OnNitroKeyLearnTimeout()
+    {
+        _learnTimeout.Stop();
+        if (!_nitroKey.Learning) return;
+        _nitroKey.Uninstall();
+        _nitroKeyItem.Checked = false;
+        Notify("No llegó ninguna tecla especial. Puede que en tu portátil la tecla funcione de otra forma: " +
+               "corre el script 11 y pásame el resultado.", ToolTipIcon.Warning);
     }
 
     private void ToggleAutostart()
@@ -305,6 +366,8 @@ internal sealed class TrayContext : ApplicationContext
     {
         _timer.Stop();
         _batteryHotkey?.Dispose();
+        _learnTimeout.Stop();
+        _nitroKey.Dispose();
         _showWait.Unregister(null);
         _osd.Dispose();
         _fans.Dispose(); // vuelve a automático si estaba en manual
