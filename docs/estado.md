@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-04.
+Última actualización: 2026-12-07.
 
 ## Hecho
 
@@ -27,13 +27,26 @@ dotnet run -c Release
 - Limitación conocida: si se mata el proceso de Coolant con los ventiladores en manual, se quedan en manual. Pendiente: un vigilante (por ejemplo, una tarea programada que vuelva a auto si Coolant no está corriendo).
 - 2026-12-04: preparado `scripts/escritura/07-probar-bateria.ps1` (cambia el modo salud al contrario, vigila y restaura). Corrido con OK de JP el 2026-12-07: al quitar el límite empezó a cargar (~36 W, de 79 a 80 %); restaurado y verificado. `uReturn` = 0 en ambos sentidos.
 - 2026-12-07: la app tiene el interruptor **Carga máxima 80 % / 100 %** (ventana y menú de la bandeja), por `BatteryWmi`. Sin compilar en el entorno de Claude.
+- 2026-12-07: **atajo global Ctrl+Alt+Mayús+B** para alternar la carga 80/100 sin abrir la ventana (`Platform/GlobalHotkey.cs`, `RegisterHotKey`). Se descartó Ctrl+Alt+B porque Ctrl+Alt equivale a AltGr en teclado español, y Win+Alt+B porque es el atajo de HDR de Windows 11. Si otro programa ya tiene la combinación, Coolant avisa al arrancar. El atajo aparece junto a la opción en el menú de la bandeja. Reutiliza la escritura de batería ya aprobada y probada; no hay escritura nueva.
+- 2026-12-07: **icono propio** (gota con ventilador) en `src/Coolant/Assets/coolant.ico`, para la bandeja, la ventana y el `.exe`. Se regenera con `python tools/make-icon.py` (Pillow).
+- 2026-12-07: **Iniciar con Windows sin UAC** (`Platform/Autostart.cs`): opción marcable en el menú de la bandeja que crea una tarea programada `Coolant` al iniciar sesión, con privilegios elevados, sin parar con batería, sin límite de tiempo y prioridad normal. Arranca con `--tray` (solo icono, sin ventana) y reintenta abrir WMI durante 20 s por si el servicio aún no está listo. Desactivarla borra la tarea. Revertir a mano: `schtasks /Delete /TN Coolant /F`. Si la tarea apunta a otra copia del `.exe`, avisa y no la cambia sola.
+- Aviso de seguridad del inicio con Windows: una tarea elevada que lanza un `.exe` en una carpeta que el usuario puede escribir (Documentos, `bin\`) permite a cualquier programa sustituirlo y obtener admin sin UAC. Por eso la app pregunta antes si no está en `C:\Program Files`. Instalación recomendada (PowerShell como admin, desde la raíz del repo):
+  ```powershell
+  dotnet publish src\Coolant -c Release -o "C:\Program Files\Coolant"
+  & "C:\Program Files\Coolant\Coolant.exe"
+  ```
+  Después, en la bandeja: "Iniciar con Windows". Para actualizar: salir de Coolant y repetir el `publish`.
+- 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
+## Pendiente
 
-1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
-2. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
-3. Ventiladores: decidir el diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.
-4. Investigar la recepción del evento de la tecla Nitro en Windows.
-5. Empezar el esqueleto de la app en C# (solo lectura de sensores) en paralelo.
+1. Probar en el portátil: el atajo (con y sin la ventana abierta), el icono en la bandeja a la escala de pantalla de JP y la tarea programada (reiniciar sesión y comprobar que Coolant aparece sin aviso de UAC).
+2. Vigilante de ventiladores: si se mata Coolant en manual, volver a auto (por ejemplo, otra tarea programada o un servicio mínimo).
+3. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
+4. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
+5. Ventiladores: diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.
+6. Investigar la recepción del evento de la tecla Nitro en Windows.
+7. Hacer configurable el atajo (ahora fijo en el código).
 
 ## Decisiones
 
@@ -41,8 +54,10 @@ dotnet run -c Release
 - Solo lectura por defecto; ninguna escritura sin OK explícito de JP y reversión probada; nunca EC ni BIOS. NitroSense se queda instalado.
 - Sin plazos.
 - Licencia: **pendiente**. GPL-3.0 solo si reutilizamos código GPL.
+- Arranque con Windows por tarea programada elevada (no por la clave Run del registro, que mostraría el aviso de UAC en cada inicio). Desactivado por defecto; lo activa JP desde la bandeja.
+- Atajo de batería: Ctrl+Alt+Mayús+B.
 
 ## Preguntas abiertas
 
-- ¿Los métodos de `root\WMI` exigen administrador en este portátil? Si sí, ¿tarea programada elevada al iniciar sesión, como G-Helper?
+- ¿Los métodos de `root\WMI` funcionan sin administrador? No comprobado (todas las pruebas se hicieron como admin). La app pide admin en el manifiesto y evita el aviso de UAC con la tarea programada elevada, como G-Helper.
 - ¿El límite de batería sobrevive a un reinicio?

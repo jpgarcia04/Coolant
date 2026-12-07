@@ -36,3 +36,6 @@ C# / .NET en Windows, inspirándose en la arquitectura de G-Helper. Licencia pen
 - `docs/viabilidad.md`: interfaz WMI de Acer y qué funciona en el ANV15-51, con fuentes.
 - `docs/estado.md`: estado vivo del proyecto.
 - `scripts/probe/`: scripts PowerShell de solo lectura para sondear y medir.
+- `scripts/escritura/`: scripts que escriben (cada uno con su reversión).
+- `src/Coolant/`: la app (.NET 8 WinForms). `Hardware/` habla con WMI; `Platform/` con Windows (atajo global, tarea programada).
+- `tools/`: utilidades de desarrollo (generar el icono).

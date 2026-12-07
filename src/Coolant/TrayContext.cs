@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Coolant.Hardware;
+using Coolant.Platform;
 
 namespace Coolant;
 
@@ -17,11 +18,13 @@ internal sealed class TrayContext : ApplicationContext
     private readonly FanGuard _fans;
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
+    private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
+    private readonly GlobalHotkey? _batteryHotkey;
     private readonly NotifyIcon _tray;
     private readonly MainForm _form;
     private readonly System.Windows.Forms.Timer _timer;
 
-    public TrayContext(AcerWmi wmi, BatteryWmi? battery, Stopwatch startup)
+    public TrayContext(AcerWmi wmi, BatteryWmi? battery, Stopwatch startup, bool showWindow)
     {
         _wmi = wmi;
         _battery = battery;
@@ -30,7 +33,7 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Tick += (_, _) => Refresh();
 
         bool? limit = ReadBatteryLimit();
-        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null);
+        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null) { Icon = AppIcon.Large };
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
         _form.ProfileRequested += OnProfileRequested;
@@ -41,15 +44,26 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add("Ventiladores en automático", null, (_, _) => OnFanRequested(false, 0));
         if (limit is not null)
         {
-            _batteryItem.Click += (_, _) => OnBatteryLimitRequested(!(ReadBatteryLimit() ?? true));
+            _batteryItem.Click += (_, _) => ToggleBatteryLimit();
             menu.Items.Add(_batteryItem);
+
+            // Atajo global para alternar 80/100 sin abrir nada. Ctrl+Alt+Mayús+B: con Ctrl+Alt solo
+            // chocaría con AltGr en teclado español, y Win+Alt+B ya es el atajo de HDR de Windows 11.
+            _batteryHotkey = new GlobalHotkey(
+                GlobalHotkey.Modifiers.Control | GlobalHotkey.Modifiers.Alt | GlobalHotkey.Modifiers.Shift, Keys.B);
+            _batteryHotkey.Pressed += ToggleBatteryLimit;
+            if (_batteryHotkey.Registered) _batteryItem.ShortcutKeyDisplayString = _batteryHotkey.Description;
         }
+        menu.Items.Add(new ToolStripSeparator());
+        _autostartItem.Click += (_, _) => ToggleAutostart();
+        menu.Items.Add(_autostartItem);
+        menu.Opening += (_, _) => _autostartItem.Checked = Autostart.GetState() == Autostart.State.On;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Application, // TODO: icono propio
+            Icon = AppIcon.Small,
             Text = "Coolant",
             ContextMenuStrip = menu,
             Visible = true,
@@ -62,9 +76,73 @@ internal sealed class TrayContext : ApplicationContext
 
         ShowBatteryLimit(limit);
         Refresh();
-        ShowForm();
+        if (showWindow) ShowForm(); else UpdateInterval();
         _form.SetStartupTime(startup.Elapsed);
         _timer.Start();
+
+        if (_batteryHotkey is { Registered: false })
+            _tray.ShowBalloonTip(5000, "Coolant",
+                $"No se pudo registrar el atajo {_batteryHotkey.Description}: {_batteryHotkey.ErrorMessage} " +
+                "Probablemente otro programa lo usa.", ToolTipIcon.Warning);
+
+        WarnIfAutostartPointsElsewhere();
+    }
+
+    private void ToggleBatteryLimit()
+    {
+        bool? current = ReadBatteryLimit();
+        if (current is null)
+        {
+            _tray.ShowBalloonTip(3000, "Coolant", "No se pudo leer el límite de carga.", ToolTipIcon.Warning);
+            return;
+        }
+        OnBatteryLimitRequested(!current.Value);
+    }
+
+    private void ToggleAutostart()
+    {
+        var state = Autostart.GetState();
+        if (state == Autostart.State.On)
+        {
+            string? err = Autostart.Disable();
+            _tray.ShowBalloonTip(3000, "Coolant",
+                err is null ? "Coolant ya no se inicia con Windows." : $"No se pudo quitar la tarea: {err}",
+                err is null ? ToolTipIcon.Info : ToolTipIcon.Warning);
+            return;
+        }
+
+        // Una tarea elevada que lanza un .exe que el usuario puede sobrescribir sin ser admin permite
+        // a cualquier programa obtener permisos de administrador sin aviso. Avisamos antes.
+        if (Autostart.ExeInUserWritableFolder)
+        {
+            var answer = MessageBox.Show(
+                $"Coolant se está ejecutando desde:\n{Autostart.ExePath}\n\n" +
+                "Esa carpeta no está protegida: cualquier programa podría reemplazar el .exe y arrancar " +
+                "como administrador sin aviso de UAC al iniciar sesión. Lo recomendable es publicar Coolant " +
+                "en C:\\Program Files\\Coolant y activar esto desde ahí (ver docs/estado.md).\n\n" +
+                "¿Activar el inicio con Windows de todos modos?",
+                "Coolant", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+        }
+
+        string? error = Autostart.Enable();
+        _tray.ShowBalloonTip(3000, "Coolant",
+            error is null ? "Coolant se iniciará con Windows, en la bandeja y sin aviso de UAC." : $"No se pudo crear la tarea: {error}",
+            error is null ? ToolTipIcon.Info : ToolTipIcon.Warning);
+    }
+
+    /// <summary>
+    /// Si la tarea existe pero apunta a otro .exe (por ejemplo, porque se movió la carpeta), no la
+    /// tocamos en silencio: solo avisamos, porque podría ser otra copia de Coolant que JP quiere usar.
+    /// </summary>
+    private async void WarnIfAutostartPointsElsewhere()
+    {
+        // schtasks tarda unas décimas: fuera del hilo de la interfaz para no retrasar el arranque.
+        var state = await Task.Run(() => Autostart.GetState());
+        if (state == Autostart.State.OtherPath)
+            _tray.ShowBalloonTip(5000, "Coolant",
+                "La tarea de inicio con Windows apunta a otra copia de Coolant. " +
+                "Desactiva y vuelve a activar \"Iniciar con Windows\" para usar esta.", ToolTipIcon.Info);
     }
 
     private void OnProfileRequested(PerformanceProfile profile)
@@ -148,6 +226,7 @@ internal sealed class TrayContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         _timer.Stop();
+        _batteryHotkey?.Dispose();
         _fans.Dispose(); // vuelve a automático si estaba en manual
         _battery?.Dispose();
         _tray.Visible = false;
