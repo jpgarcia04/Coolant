@@ -185,12 +185,12 @@ La carpeta `Escritorio\coolant-probe` (los `12-curva-*.csv` y `13-barrido-*.csv`
 5. El firmware no redondea (medido), así que `MinChange` = 2 sirve.
 6. Si el registro muestra que Acer mueve los dos ventiladores juntos, valorar `máx(propia, otra − margen)`.
 
-## 6. Recomendaciones para la app (no aplicadas aquí)
+## 6. Recomendaciones para la app
 
-Son cambios de código del controlador, para el hilo de la app:
+Las dos primeras ya están aplicadas en `FanCurveController` y `TrayContext` (PR 5, probado por JP):
 
-1. **Suavizar la subida.** Hoy la curva sube de golpe en cuanto la temperatura sube. Con los picos de la CPU, eso hace bombear al ventilador. Propuesta: usar como entrada la media de las últimas 3 lecturas (6 s) para subir, o limitar la subida a +10 puntos por lectura salvo por encima de 80 °C (CPU) / 75 °C (GPU), donde sigue subiendo de golpe por seguridad.
-2. **No avisar cada vez que FanGuard vuelve a automático por la CPU** con carga fuerte: va a pasar a menudo y es normal (sección 1). Un aviso la primera vez basta.
+1. **Hecho. Suavizar la subida.** Antes la curva subía de golpe en cuanto subía la temperatura. Con los picos de la CPU, eso hace bombear al ventilador. Propuesta: usar como entrada la media de las últimas 3 lecturas (6 s) para subir, o limitar la subida a +10 puntos por lectura salvo por encima de 80 °C (CPU) / 75 °C (GPU), donde sigue subiendo de golpe por seguridad.
+2. **Hecho. No avisar cada vez que FanGuard vuelve a automático por la CPU** con carga fuerte: va a pasar a menudo y es normal (sección 1). Un aviso la primera vez basta.
 3. **Mantener los límites de FanGuard** (90/85 °C) como están. Pasar el control al firmware por encima de 90 °C es, de hecho, un buen híbrido: a esa temperatura Acer ya pone los ventiladores al máximo.
 
 ## Fuentes
