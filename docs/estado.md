@@ -60,7 +60,7 @@ dotnet run -c Release
 
 ## Pendiente
 
-1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
+1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana? Script de solo lectura `scripts/probe/14-vigilar-nitrosense.ps1` preparado el 2026-12-07; falta correrlo.
 2. Correr `scripts/probe/08-sondear-tabla-ventiladores.ps1` (solo lectura) para ver la firma de la tabla del firmware.
 3. Probar las curvas en el portátil y ajustar los preajustes con medidas reales (ruido y temperaturas). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
 4. Tecla Nitro: hecho (Fn+Win sigue funcionando con el gancho activo, probado por JP).
