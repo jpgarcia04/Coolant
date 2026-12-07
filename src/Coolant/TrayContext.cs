@@ -29,6 +29,7 @@ internal sealed class TrayContext : ApplicationContext
     private const int ResumeDelayMs = 8000;
     private readonly System.Windows.Forms.Timer _resumeDelay = new() { Interval = ResumeDelayMs };
     private bool _suspended;
+    private bool _yieldingToNitroSense;
     private readonly PowerWatcher _power; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
@@ -206,6 +207,22 @@ internal sealed class TrayContext : ApplicationContext
         FanWatchdog.Log("coolant: de vuelta tras la pausa por energía");
     }
 
+    private static bool NitroSenseWindowOpen()
+    {
+        bool open = false;
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (!open && p.ProcessName.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
+                    open = true;
+            }
+            catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
+            finally { p.Dispose(); }
+        }
+        return open;
+    }
+
     private void ToggleNitroKey()
     {
         if (_nitroKeyItem.Checked || _nitroKey.Learning)
@@ -305,6 +322,7 @@ internal sealed class TrayContext : ApplicationContext
     private void OnFanRequested(bool manual, int percent)
     {
         _curves.Stop();
+        _yieldingToNitroSense = false;
         bool ok;
         try { ok = manual ? (_fans.ManualActive ? _fans.SetSpeed(percent) : _fans.SetManual(percent)) : _fans.RestoreAuto(); }
         catch (Exception ex) { Debug.WriteLine(ex); _fans.RestoreAuto(); ok = false; }
@@ -358,7 +376,7 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     private void UpdateInterval() =>
-        _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null ? FastMs : SlowMs;
+        _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null || _yieldingToNitroSense ? FastMs : SlowMs;
 
     private void Refresh()
     {
@@ -368,6 +386,31 @@ internal sealed class TrayContext : ApplicationContext
 
         bool curve = _curves.Active is not null;
         bool notified = false;
+
+        // Convivencia: con la ventana de NitroSense abierta, los ventiladores se le dejan al firmware.
+        // En la prueba del 2026-12-07, NitroSense se quedaba en blanco con los ventiladores en manual.
+        if (_fans.ManualActive || curve || _yieldingToNitroSense)
+        {
+            bool nsOpen = NitroSenseWindowOpen();
+            if (nsOpen && !_yieldingToNitroSense)
+            {
+                _yieldingToNitroSense = true;
+                if (_fans.ManualActive)
+                {
+                    if (curve) _curves.Pause(); else _form.SetFanManualUi(false);
+                    _fans.RestoreAuto();
+                }
+                UpdateInterval();
+                Notify("NitroSense está abierto: ventiladores en automático mientras siga abierto.", ToolTipIcon.Info);
+                notified = true;
+            }
+            else if (!nsOpen && _yieldingToNitroSense)
+            {
+                _yieldingToNitroSense = false;
+                if (curve) Notify("NitroSense cerrado: vuelve la curva.", ToolTipIcon.Info);
+                notified = true;
+            }
+        }
         if (_fans.SyncWithFirmware(s))
         {
             if (!curve) _form.SetFanManualUi(false);
@@ -393,7 +436,7 @@ internal sealed class TrayContext : ApplicationContext
             notified = true;
         }
 
-        switch (_curves.Tick(s))
+        switch (_yieldingToNitroSense ? FanCurveController.Change.None : _curves.Tick(s))
         {
             case FanCurveController.Change.Paused when !notified:
                 Notify("Falta una temperatura: ventiladores en automático y la curva en pausa.", ToolTipIcon.Warning);
