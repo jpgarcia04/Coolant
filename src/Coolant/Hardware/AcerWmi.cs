@@ -113,11 +113,15 @@ public sealed class AcerWmi : IDisposable
     }
 
     /// <summary>Velocidad manual de ambos ventiladores, limitada a 30-100 %.</summary>
-    public bool SetFanSpeed(int percent)
+    public bool SetFanSpeed(int percent) => SetFanSpeeds(percent, percent);
+
+    /// <summary>Velocidad manual de cada ventilador por separado (para las curvas), limitada a 30-100 %.</summary>
+    public bool SetFanSpeeds(int cpuPercent, int gpuPercent)
     {
-        percent = Math.Clamp(percent, MinManualFanPercent, 100);
-        bool cpu = Set("SetGamingFanSpeed", 0x01ul | ((ulong)percent << 8));
-        bool gpu = Set("SetGamingFanSpeed", 0x04ul | ((ulong)percent << 8));
+        cpuPercent = Math.Clamp(cpuPercent, MinManualFanPercent, 100);
+        gpuPercent = Math.Clamp(gpuPercent, MinManualFanPercent, 100);
+        bool cpu = Set("SetGamingFanSpeed", 0x01ul | ((ulong)cpuPercent << 8));
+        bool gpu = Set("SetGamingFanSpeed", 0x04ul | ((ulong)gpuPercent << 8));
         return cpu && gpu;
     }
 

@@ -16,6 +16,9 @@ internal sealed class TrayContext : ApplicationContext
 
     private readonly AcerWmi _wmi;
     private readonly FanGuard _fans;
+    private readonly FanCurveController _curves;
+    private readonly IReadOnlyList<CurveSet> _curveSets;
+    private readonly string? _curveLoadError;
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
@@ -31,11 +34,14 @@ internal sealed class TrayContext : ApplicationContext
         _wmi = wmi;
         _battery = battery;
         _fans = new FanGuard(wmi);
+        _curves = new FanCurveController(_fans);
+        (_curveSets, _curveLoadError) = CurveStore.Load();
         _timer = new System.Windows.Forms.Timer { Interval = FastMs };
         _timer.Tick += (_, _) => Refresh();
 
         bool? limit = ReadBatteryLimit();
-        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null) { Icon = AppIcon.Large };
+        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null, _curveSets.Select(c => c.Name)) { Icon = AppIcon.Large };
+        _form.CurveRequested += OnCurveRequested;
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
         _form.ProfileRequested += OnProfileRequested;
@@ -88,6 +94,8 @@ internal sealed class TrayContext : ApplicationContext
         if (showWindow) ShowForm(); else UpdateInterval();
         _form.SetStartupTime(startup.Elapsed);
         _timer.Start();
+
+        if (_curveLoadError is not null) Notify(_curveLoadError, ToolTipIcon.Warning);
 
         if (_batteryHotkey is { Registered: false })
             Notify($"No se pudo registrar el atajo {_batteryHotkey.Description}: {_batteryHotkey.ErrorMessage} " +
@@ -168,11 +176,32 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnFanRequested(bool manual, int percent)
     {
+        _curves.Stop();
         bool ok;
         try { ok = manual ? (_fans.ManualActive ? _fans.SetSpeed(percent) : _fans.SetManual(percent)) : _fans.RestoreAuto(); }
         catch (Exception ex) { Debug.WriteLine(ex); _fans.RestoreAuto(); ok = false; }
         if (!ok) Notify("No se pudo aplicar el modo de ventiladores. Quedan en automático.", ToolTipIcon.Warning);
         _form.SetFanManualUi(_fans.ManualActive);
+        UpdateInterval();
+        Refresh();
+    }
+
+    private void OnCurveRequested(string name)
+    {
+        var set = _curveSets.FirstOrDefault(c => c.Name == name);
+        bool ok = false;
+        if (set is not null)
+        {
+            try { ok = _curves.Start(set, _wmi.ReadAll()); }
+            catch (Exception ex) { Debug.WriteLine(ex); }
+        }
+        if (!ok)
+        {
+            _curves.Stop();
+            _fans.RestoreAuto();
+            Notify($"No se pudo aplicar la curva {name}. Los ventiladores quedan en automático.", ToolTipIcon.Warning);
+        }
+        _form.SetFanModeUi(ok ? FanUiMode.Curve : FanUiMode.Auto);
         UpdateInterval();
         Refresh();
     }
@@ -199,7 +228,8 @@ internal sealed class TrayContext : ApplicationContext
         ShowBatteryLimit(ReadBatteryLimit());
     }
 
-    private void UpdateInterval() => _timer.Interval = _form.Visible || _fans.ManualActive ? FastMs : SlowMs;
+    private void UpdateInterval() =>
+        _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null ? FastMs : SlowMs;
 
     private void Refresh()
     {
@@ -207,20 +237,43 @@ internal sealed class TrayContext : ApplicationContext
         try { s = _wmi.ReadAll(); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
 
+        bool curve = _curves.Active is not null;
+        bool notified = false;
         if (_fans.SyncWithFirmware(s))
         {
-            _form.SetFanManualUi(false);
+            if (!curve) _form.SetFanManualUi(false);
             UpdateInterval();
-            Notify("Los ventiladores han vuelto a automático.", ToolTipIcon.Info);
+            Notify(curve ? "Los ventiladores han vuelto a automático; la curva queda en pausa."
+                         : "Los ventiladores han vuelto a automático.", ToolTipIcon.Info);
+            notified = true;
         }
 
         if (_fans.CheckTemperatures(s))
         {
-            _form.SetFanManualUi(false);
+            if (!curve) _form.SetFanManualUi(false);
             UpdateInterval();
-            Notify($"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C): ventiladores en automático.",
+            Notify($"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C): ventiladores en automático." +
+                   (curve ? " La curva sigue cuando baje." : ""),
                 ToolTipIcon.Warning);
+            notified = true;
         }
+
+        switch (_curves.Tick(s))
+        {
+            case FanCurveController.Change.Paused when !notified:
+                Notify("Falta una temperatura: ventiladores en automático y la curva en pausa.", ToolTipIcon.Warning);
+                break;
+            case FanCurveController.Change.Resumed:
+                Notify($"Temperatura normal: vuelve la curva {_curves.Active?.Name}.", ToolTipIcon.Info);
+                break;
+            case FanCurveController.Change.Failed:
+                _form.SetFanManualUi(false);
+                UpdateInterval();
+                Notify("No se pudo aplicar la curva. Los ventiladores quedan en automático.", ToolTipIcon.Warning);
+                break;
+        }
+        if (_curves.Active is not null)
+            _form.SetCurveInfo(_curves.Paused ? "en pausa (automático)" : $"CPU {_curves.CpuPercent} % · GPU {_curves.GpuPercent} %");
 
         // NotifyIcon.Text admite como máximo 63 caracteres
         string tip = $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(s.Profile)}";

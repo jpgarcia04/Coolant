@@ -46,13 +46,19 @@ dotnet run -c Release
   - Reversión de emergencia si algo falla: `.\scripts\escritura\06-probar-ventiladores.ps1 -Confirmo -SoloAuto`, o abrir Coolant y "Ventiladores en automático".
   - **Probado por JP el 2026-12-07**: manual 60 %, proceso principal matado con `Stop-Process -Force`, el vigilante volvió a automático y lo verificó (CPU Auto, GPU Auto). El registro salía con tildes rotas en PowerShell 5.1: ahora se escribe en UTF-8 con BOM (borra `coolant.log` para que se cree de nuevo).
 - 2026-12-07: **inicio con Windows probado por JP**: Coolant arranca en la bandeja sin aviso de UAC.
+- 2026-12-07: **curvas de ventilador propias** (`Hardware/FanCurve.cs`, `Hardware/FanCurveController.cs`). Modo "Curva" en la ventana con un desplegable: cada ventilador sigue su temperatura (el de la CPU a la CPU, el de la GPU a la GPU) con interpolación lineal. Sube de golpe, baja como mucho 3 puntos por lectura (cada 2 s) y solo escribe si cambia 2 puntos o más. Usa FanGuard, así que siguen valiendo sus límites (CPU 90 °C, GPU 85 °C → automático), la vuelta a auto al salir y el vigilante. Si se vuelve a auto por temperatura, la curva queda en pausa y se reanuda sola 10 °C por debajo de los límites. Si falta una temperatura, va a automático.
+  - Curvas en `%LOCALAPPDATA%\Coolant\curvas.json`, que se crea con tres preajustes (Silenciosa, Equilibrada, Agresiva) y se puede editar a mano: `"Nombre": { "cpu": [[°C, %], ...], "gpu": [...] }`. Se lee al arrancar Coolant. Si está mal, se usan los preajustes y se avisa. Los preajustes son valores de partida, no medidos.
+  - Única novedad de escritura: CPU y GPU a **porcentajes distintos** (mismo `SetGamingFanSpeed` con los ids 0x01 y 0x04 ya probados, pero antes siempre con el mismo valor). Pendiente de comprobar en la primera prueba.
+  - Sin probar en el portátil.
+- 2026-12-07: tabla de curvas del firmware (`Get/SetGamingFanTable`): no hay documentación pública del formato y `GetGamingFanTable()` solo devuelve `0x1`. Script de solo lectura `scripts/probe/08-sondear-tabla-ventiladores.ps1` para ver su firma. No hace falta para las curvas propias.
+- 2026-12-07: encontrado **OpenSense** (github.com/archivesteak/opensense), alternativa abierta a NitroSense para Windows (GPL-3.0, .NET 10, WinAppSDK, servicio en segundo plano y driver PawnIO para la temperatura de la CPU). Hace curvas, modos, RGB, batería, etc. No se ha copiado nada de su código; si algún día se reutiliza, Coolant pasaría a GPL-3.0. Tiene un issue abierto del ANV15-51 con BIOS V1.60 sobre el ventilador de la GPU a tope de vez en cuando (no leído en detalle).
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
 
 1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
-2. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
-3. Ventiladores: diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.
+2. Correr `scripts/probe/08-sondear-tabla-ventiladores.ps1` (solo lectura) para ver la firma de la tabla del firmware.
+3. Probar las curvas en el portátil y ajustar los preajustes con medidas reales (ruido y temperaturas). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
 4. Investigar la recepción del evento de la tecla Nitro en Windows.
 5. Hacer configurable el atajo (ahora fijo en el código).
 
