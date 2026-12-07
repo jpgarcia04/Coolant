@@ -1,5 +1,5 @@
 ﻿<#
-  Coolant - 09 Escuchar la tecla Nitro
+  Coolant - 11 Escuchar la tecla Nitro
   SOLO LECTURA: no escribe nada en el hardware ni en Acer. Durante unos segundos escucha:
     1) los eventos WMI de Acer (APGeEvent y AcerGenericEvent, en root\WMI), y
     2) el teclado con un gancho de bajo nivel, pero SOLO registra teclas con código virtual 0xFF
@@ -8,7 +8,7 @@
   No bloquea ninguna tecla: NitroSense se abrirá como siempre; ciérralo después.
 
   Uso (PowerShell como administrador, desde la raíz del repo):
-    .\scripts\probe\09-escuchar-tecla-nitro.ps1
+    .\scripts\probe\11-escuchar-tecla-nitro.ps1
   Mientras corre, pulsa la tecla NitroSense 3 veces, con unos segundos entre cada una.
   Devuelve: el .txt que deja en Escritorio\coolant-probe.
 #>
@@ -20,7 +20,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-Start-Transcript -Path (Join-Path $OutDir ("09-tecla-nitro-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) | Out-Null
+Start-Transcript -Path (Join-Path $OutDir ("11-tecla-nitro-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) | Out-Null
 
 # --- 1) Eventos WMI de Acer ---------------------------------------------------------------
 $wmiClasses = @(Get-CimClass -Namespace 'root/WMI' | Where-Object { $_.CimClassName -in 'APGeEvent', 'AcerGenericEvent' })
