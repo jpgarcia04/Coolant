@@ -36,7 +36,15 @@ public static class FanWatchdog
             int idleMs = 0;
             while (true)
             {
+                var before = DateTime.UtcNow;
                 bool parentGone = parent is null || parent.WaitForExit(PollMs);
+                if (!parentGone && (DateTime.UtcNow - before).TotalMilliseconds > PollMs + 8000)
+                {
+                    // Hueco largo: el portátil estuvo suspendido. Esperamos a que Windows y Acer terminen de
+                    // despertar antes de volver a llamar a WMI (igual que Coolant).
+                    Log("vigilante: reanudación detectada; espera de 8 s");
+                    if (parent!.WaitForExit(8000)) parentGone = true;
+                }
 
                 (FanMode Cpu, FanMode Gpu) modes;
                 SensorSnapshot? s = null;

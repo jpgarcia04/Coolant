@@ -43,6 +43,12 @@ public sealed class FanCurveController
         return true;
     }
 
+    /// <summary>Pausa en silencio (por ejemplo, antes de dormir); se reanuda sola cuando haga fresco.</summary>
+    public void Pause()
+    {
+        if (Active is not null) Paused = true;
+    }
+
     public void Stop()
     {
         Active = null;
