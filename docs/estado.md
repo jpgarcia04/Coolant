@@ -44,18 +44,17 @@ dotnet run -c Release
 - 2026-12-07: **vigilante de ventiladores** (`Hardware/FanWatchdog.cs`). Al pasar a manual, Coolant lanza `Coolant.exe --watchdog <pid>`, un segundo proceso sin interfaz que hereda la elevación. Cada 2 s: si Coolant ya no existe y los ventiladores siguen en manual, los vuelve a automático; si la CPU llega a 90 °C o la GPU a 85 °C en manual (aunque Coolant esté colgado), también. Solo usa la escritura de vuelta a automático, ya probada. Se cierra solo tras 30 s seguidos en automático, y Coolant lo relanza al volver a manual o al mover la velocidad. Registro en `%LOCALAPPDATA%\Coolant\coolant.log`. Coolant detecta si el firmware volvió a automático (dos lecturas seguidas) y actualiza la interfaz con un aviso.
   - Limitación: "Finalizar árbol de procesos" mata también al vigilante. Un apagado forzado tampoco lo cubre, pero el firmware arranca en automático.
   - Reversión de emergencia si algo falla: `.\scripts\escritura\06-probar-ventiladores.ps1 -Confirmo -SoloAuto`, o abrir Coolant y "Ventiladores en automático".
-  - Sin probar en el portátil.
+  - **Probado por JP el 2026-12-07**: manual 60 %, proceso principal matado con `Stop-Process -Force`, el vigilante volvió a automático y lo verificó (CPU Auto, GPU Auto). El registro salía con tildes rotas en PowerShell 5.1: ahora se escribe en UTF-8 con BOM (borra `coolant.log` para que se cree de nuevo).
+- 2026-12-07: **inicio con Windows probado por JP**: Coolant arranca en la bandeja sin aviso de UAC.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
 
-1. Probar la tarea programada: JP ya la activó; falta cerrar sesión y comprobar que Coolant aparece en la bandeja sin aviso de UAC.
-2. Probar el vigilante: poner manual, matar el proceso principal de Coolant y comprobar que en unos 2 s vuelven a automático (pasos en el PR 2).
-3. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
-4. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
-5. Ventiladores: diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.
-6. Investigar la recepción del evento de la tecla Nitro en Windows.
-7. Hacer configurable el atajo (ahora fijo en el código).
+1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
+2. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
+3. Ventiladores: diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.
+4. Investigar la recepción del evento de la tecla Nitro en Windows.
+5. Hacer configurable el atajo (ahora fijo en el código).
 
 ## Decisiones
 

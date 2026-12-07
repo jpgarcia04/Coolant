@@ -134,7 +134,10 @@ public static class FanWatchdog
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
             var info = new FileInfo(LogPath);
             if (info.Exists && info.Length > 256 * 1024) info.Delete(); // que no crezca sin límite
-            File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{Environment.ProcessId}] {line}{Environment.NewLine}");
+            // UTF-8 con BOM (solo se escribe al crear el archivo): Get-Content de Windows PowerShell 5.1
+            // lee sin BOM como ANSI y muestra las tildes rotas.
+            File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{Environment.ProcessId}] {line}{Environment.NewLine}",
+                new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
