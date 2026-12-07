@@ -54,11 +54,15 @@ dotnet run -c Release
 - 2026-12-07: encontrado **OpenSense** (github.com/archivesteak/opensense), alternativa abierta a NitroSense para Windows (GPL-3.0, .NET 10, WinAppSDK, servicio en segundo plano y driver PawnIO para la temperatura de la CPU). Hace curvas, modos, RGB, batería, etc. No se ha copiado nada de su código; si algún día se reutiliza, Coolant pasaría a GPL-3.0. Tiene un issue abierto del ANV15-51 con BIOS V1.60 sobre el ventilador de la GPU a tope de vez en cuando (no leído en detalle).
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
+- 2026-12-07: **investigación de curvas de ventilador**: [curvas.md](curvas.md). TjMax del i5-13420H 100 °C; con la curva de Acer y los ventiladores a tope la CPU pasa 96-97 °C en los primeros 30 s de carga fuerte (LaptopMedia), así que el límite de 90 °C de FanGuard saltará en ráfagas con cualquier curva (no es peligroso: el firmware toma el control). GPU: objetivo típico 87 °C en portátiles NVIDIA, por encima del límite de 85 °C de Coolant. Estimación RPM ≈ 80 × % + 250 (ventilador CPU). Nadie publica curvas para el ANV15-51.
+  - **Preajustes v2** en `FanCurve.cs` (tramo plano al 30 % abajo; Silenciosa menos ruidosa en juego). El `curvas.json` existente no cambia: hay que borrarlo para que se regenere.
+  - Script de solo lectura `scripts/probe/09-registrar-curva-fabrica.ps1` (registro en CSV de la curva de Acer en automático por fases) y script de escritura `scripts/escritura/10-barrido-ventiladores.ps1` (RPM y dB por cada %, solo escrituras ya probadas; **necesita el OK de JP**). Sin probar: no hay PowerShell en el entorno de Claude.
+
 ## Pendiente
 
 1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
 2. Correr `scripts/probe/08-sondear-tabla-ventiladores.ps1` (solo lectura) para ver la firma de la tabla del firmware.
-3. Probar las curvas en el portátil y ajustar los preajustes con medidas reales (ruido y temperaturas). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
+3. Curvas v3: JP corre el script 09 (solo lectura; mínimo reposo y juego) y, con su OK, el 10 (barrido con sonómetro). Con eso se recalculan los preajustes (método en curvas.md, sección 5). Recomendado en la app: suavizar la subida de la curva y no repetir el aviso de FanGuard (curvas.md, sección 6). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
 4. Investigar la recepción del evento de la tecla Nitro en Windows.
 5. Hacer configurable el atajo (ahora fijo en el código).
 

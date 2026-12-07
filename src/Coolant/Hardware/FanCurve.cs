@@ -48,19 +48,21 @@ public static class CurveStore
     public static string FilePath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "curvas.json");
 
-    // Valores de partida, no medidos: hay que ajustarlos en el portátil. Todas llegan al 100 % antes
-    // de los límites de FanGuard (CPU 90 °C, GPU 85 °C), que siguen activos y vuelven a automático.
+    // Preajustes v2: estimados con datos públicos del i5-13420H, la RTX 4050 Laptop y reviews del
+    // ANV15-51, más tres medidas en el portátil de JP. Justificación en docs/curvas.md; la v3 saldrá
+    // de medir (scripts 09 y 10). Tramo plano al 30 % abajo para no reaccionar a los picos de la CPU,
+    // y todas llegan al 100 % antes de los límites de FanGuard (CPU 90 °C, GPU 85 °C).
     public static IReadOnlyList<CurveSet> Presets { get; } =
     [
         new("Silenciosa",
-            new([(55, 30), (70, 40), (80, 60), (86, 80), (89, 100)]),
-            new([(50, 30), (62, 40), (72, 60), (79, 80), (83, 100)])),
+            new([(60, 30), (75, 38), (82, 50), (86, 70), (88, 100)]),
+            new([(55, 30), (70, 38), (76, 50), (80, 70), (83, 100)])),
         new("Equilibrada",
-            new([(50, 30), (65, 45), (75, 60), (82, 80), (87, 100)]),
-            new([(45, 30), (58, 45), (68, 60), (75, 80), (80, 100)])),
+            new([(55, 30), (68, 40), (78, 55), (84, 75), (88, 100)]),
+            new([(50, 30), (62, 40), (70, 50), (76, 70), (82, 100)])),
         new("Agresiva",
-            new([(45, 40), (60, 55), (70, 75), (78, 90), (83, 100)]),
-            new([(40, 40), (52, 55), (62, 75), (70, 90), (76, 100)])),
+            new([(45, 35), (60, 50), (70, 65), (78, 85), (84, 100)]),
+            new([(40, 35), (55, 50), (65, 60), (72, 80), (78, 100)])),
     ];
 
     private static readonly JsonSerializerOptions Json = new() { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
