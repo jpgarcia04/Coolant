@@ -9,7 +9,7 @@ Ninguno de estos scripts cambia nada del hardware: no llaman a métodos `Set*`, 
 | `03-leer-sensores.ps1` | Llama solo a métodos `Get*` de una lista blanca: sensores soportados, temperaturas, RPM, perfil actual y soportados, modo de ventiladores y estado del límite de batería. | Sí |
 | `05-leer-ventiladores.ps1` | Modo y velocidad de los ventiladores y `GetGamingFanTable` en crudo. | Sí |
 | `08-sondear-tabla-ventiladores.ps1` | Firma de `Get/SetGamingFanTable` (sin invocar el `Set`) y `GetGamingFanTable` con varias entradas. | Sí |
-| `09-registrar-curva-fabrica.ps1` | Registra cada 2 s temperaturas, RPM, perfil, modo de ventiladores, carga de CPU y enchufe en un CSV, y resume la curva de fábrica (RPM por tramo de 5 °C). Pasos en [docs/curvas.md](../../docs/curvas.md). | Sí |
+| `12-registrar-curva-fabrica.ps1` | Registra cada 2 s temperaturas, RPM, perfil, modo de ventiladores, carga de CPU y enchufe en un CSV, y resume la curva de fábrica (RPM por tramo de 5 °C). Pasos en [docs/curvas.md](../../docs/curvas.md). | Sí |
 
 ## Cómo correrlos
 

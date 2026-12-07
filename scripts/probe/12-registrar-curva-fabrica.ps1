@@ -1,5 +1,5 @@
 ﻿<#
-  Coolant - 09 Registrar la curva de fábrica
+  Coolant - 12 Registrar la curva de fábrica
   SOLO LECTURA: GetGamingSysInfo (temperaturas y RPM), GetGamingMiscSetting(0x0B) (perfil),
   GetGamingFanBehavior (modo de ventiladores), y de Windows: carga de CPU y si está enchufado.
   No escribe nada: no llama a ningún Set*, no toca el EC, la BIOS ni el registro.
@@ -15,16 +15,16 @@
 
   Uso:
     # Una sesión por fase. -Fase es una etiqueta libre que va a cada fila del CSV.
-    .\09-registrar-curva-fabrica.ps1 -Fase reposo   -Minutos 10
-    .\09-registrar-curva-fabrica.ps1 -Fase navegar  -Minutos 15
-    .\09-registrar-curva-fabrica.ps1 -Fase compilar -Minutos 15
-    .\09-registrar-curva-fabrica.ps1 -Fase jugar    -Minutos 30
+    .\12-registrar-curva-fabrica.ps1 -Fase reposo   -Minutos 10
+    .\12-registrar-curva-fabrica.ps1 -Fase navegar  -Minutos 15
+    .\12-registrar-curva-fabrica.ps1 -Fase compilar -Minutos 15
+    .\12-registrar-curva-fabrica.ps1 -Fase jugar    -Minutos 30
     # Ctrl+C para parar antes: el CSV ya está guardado fila a fila y el resumen se imprime igual.
 
     # Resumen de uno o varios CSV ya grabados (no lee el hardware):
-    .\09-registrar-curva-fabrica.ps1 -Analizar (Get-ChildItem "$env:USERPROFILE\Desktop\coolant-probe\09-*.csv")
+    .\12-registrar-curva-fabrica.ps1 -Analizar (Get-ChildItem "$env:USERPROFILE\Desktop\coolant-probe\12-*.csv")
 
-  Salida: Escritorio\coolant-probe\09-curva-<fase>-<fecha>.csv y un resumen en pantalla
+  Salida: Escritorio\coolant-probe\12-curva-<fase>-<fecha>.csv y un resumen en pantalla
   (RPM mediana de cada ventilador por tramo de 5 °C, por perfil).
 #>
 [CmdletBinding()]
@@ -102,7 +102,7 @@ function Sensor([int]$id) {
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $safeFase = ($Fase -replace '[^\w-]', '_')
-$csv = Join-Path $OutDir ("09-curva-{0}-{1}.csv" -f $safeFase, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$csv = Join-Path $OutDir ("12-curva-{0}-{1}.csv" -f $safeFase, (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $hasBattery = [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
 
 Write-Host "Registrando cada $Intervalo s durante $Minutos min (fase '$Fase'). Ctrl+C para parar."

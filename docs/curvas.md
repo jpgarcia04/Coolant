@@ -8,7 +8,7 @@ Resumen:
 
 - Los límites de Coolant (CPU 90 °C, GPU 85 °C) están bien elegidos. El de la CPU **se va a superar en ráfagas aunque los ventiladores vayan al 100 %**, porque así trabaja este procesador también con la curva de Acer. No es peligroso: FanGuard devuelve el control al firmware, que a esas temperaturas pone los ventiladores al máximo.
 - Los preajustes v1 no eran disparatados. La v2 cambia sobre todo la parte baja: un tramo plano al 30 % para que los picos de temperatura de la CPU al abrir programas no aceleren los ventiladores.
-- Lo que no se puede saber sin medir: qué RPM da cada % (y si el firmware redondea), qué curva usa Acer en Automático en cada perfil, y qué ruido hace cada velocidad en este portátil concreto. Para eso están los scripts 09 (solo lectura) y 10 (escritura ya probada, necesita OK).
+- Lo que no se puede saber sin medir: qué RPM da cada % (y si el firmware redondea), qué curva usa Acer en Automático en cada perfil, y qué ruido hace cada velocidad en este portátil concreto. Para eso están los scripts 12 (solo lectura) y 13 (escritura ya probada, necesita OK).
 
 ## 1. El hardware
 
@@ -63,7 +63,7 @@ Lo que se sabe de este modelo:
 
 Notebookcheck y LaptopMedia miden con unidades y métodos distintos, así que estas cifras orientan pero no se pueden mezclar con precisión.
 
-Con las tres medidas de JP, el ventilador de la CPU da más o menos **RPM ≈ 80 × % + 250**: 30 % ≈ 2650 RPM y 45 % ≈ 3850 RPM. Es una estimación con tres puntos; el script 10 la sustituye por la tabla real.
+Con las tres medidas de JP, el ventilador de la CPU da más o menos **RPM ≈ 80 × % + 250**: 30 % ≈ 2650 RPM y 45 % ≈ 3850 RPM. Es una estimación con tres puntos; el script 13 la sustituye por la tabla real.
 
 Consecuencias:
 
@@ -75,11 +75,11 @@ Cómo crece el ruido con la velocidad: por las leyes de los ventiladores, el cau
 
 - +10 % de RPM ≈ +2 dB. Doblar las RPM ≈ +15 dB.
 - Del 30 al 45 % (≈ 2650 → 3850 RPM) hay unos +8 dB: es el salto que más se nota. Por eso la parte baja de la curva importa tanto.
-- Es una aproximación (no cuenta el ruido tonal ni el de la carcasa); el sonómetro del script 10 manda.
+- Es una aproximación (no cuenta el ruido tonal ni el de la carcasa); el sonómetro del script 13 manda.
 
 ### Refrigeración compartida
 
-En los portátiles de este tipo los dos ventiladores suelen compartir heatpipes entre CPU y GPU, así que cada ventilador enfría un poco de las dos. Coolant hace que el de la CPU siga a la CPU y el de la GPU a la GPU, que es lo más simple y lo que permite el firmware. Si el registro del script 09 muestra que Acer mueve los dos ventiladores juntos (por ejemplo, el de la CPU sube cuando solo se calienta la GPU), conviene que cada curva use `máx(temperatura propia, temperatura de la otra − margen)`. Por verificar.
+En los portátiles de este tipo los dos ventiladores suelen compartir heatpipes entre CPU y GPU, así que cada ventilador enfría un poco de las dos. Coolant hace que el de la CPU siga a la CPU y el de la GPU a la GPU, que es lo más simple y lo que permite el firmware. Si el registro del script 12 muestra que Acer mueve los dos ventiladores juntos (por ejemplo, el de la CPU sube cuando solo se calienta la GPU), conviene que cada curva use `máx(temperatura propia, temperatura de la otra − margen)`. Por verificar.
 
 ## 2. Qué hacen otras herramientas
 
@@ -128,7 +128,7 @@ Los valores siguen siendo **estimados** con datos de reviews y tres medidas tuya
 
 ### Paso A: la curva de fábrica (solo lectura)
 
-`scripts/probe/09-registrar-curva-fabrica.ps1` lee cada 2 s temperaturas, RPM, perfil, modo de los ventiladores, carga de CPU y si está enchufado, y lo guarda en CSV. No escribe nada. Al terminar imprime la RPM mediana por tramos de 5 °C, por perfil.
+`scripts/probe/12-registrar-curva-fabrica.ps1` lee cada 2 s temperaturas, RPM, perfil, modo de los ventiladores, carga de CPU y si está enchufado, y lo guarda en CSV. No escribe nada. Al terminar imprime la RPM mediana por tramos de 5 °C, por perfil.
 
 Requisitos: ventiladores en **Automático** (Coolant en Automático o cerrado), ventana de NitroSense cerrada, enchufado, PowerShell como administrador.
 
@@ -136,19 +136,19 @@ Requisitos: ventiladores en **Automático** (Coolant en Automático o cerrado), 
 cd $HOME\Documents\GitHub\Coolant\scripts\probe
 Set-ExecutionPolicy -Scope Process Bypass
 # Con el perfil Equilibrado:
-.\09-registrar-curva-fabrica.ps1 -Fase reposo   -Minutos 10   # sin tocar nada
-.\09-registrar-curva-fabrica.ps1 -Fase navegar  -Minutos 15   # navegador, YouTube
-.\09-registrar-curva-fabrica.ps1 -Fase compilar -Minutos 15   # un build largo o Cinebench
-.\09-registrar-curva-fabrica.ps1 -Fase jugar    -Minutos 30   # tu juego habitual
+.\12-registrar-curva-fabrica.ps1 -Fase reposo   -Minutos 10   # sin tocar nada
+.\12-registrar-curva-fabrica.ps1 -Fase navegar  -Minutos 15   # navegador, YouTube
+.\12-registrar-curva-fabrica.ps1 -Fase compilar -Minutos 15   # un build largo o Cinebench
+.\12-registrar-curva-fabrica.ps1 -Fase jugar    -Minutos 30   # tu juego habitual
 # Repite "jugar" con el perfil Rendimiento:
-.\09-registrar-curva-fabrica.ps1 -Fase jugar-rendimiento -Minutos 30
+.\12-registrar-curva-fabrica.ps1 -Fase jugar-rendimiento -Minutos 30
 ```
 
 Lo mínimo que ya sirve: `reposo` y `jugar` con tu perfil habitual. Se puede parar con Ctrl+C y el CSV queda guardado.
 
 ### Paso B: RPM y ruido frente a % (escritura ya probada, necesita OK)
 
-`scripts/escritura/10-barrido-ventiladores.ps1 -Confirmo -PedirRuido` pone los dos ventiladores al 30, 35, 40, 45, 50, 60, 70, 80, 90 y 100 % (20 s cada uno), apunta las RPM y te pide los dB que marque una app de sonómetro en el móvil. Usa solo las escrituras ya aprobadas (modo manual, velocidad y vuelta a automático), prueba la vuelta a automático primero y siempre termina en automático. Aborta si la CPU pasa de 85 °C o la GPU de 80 °C. Dura unos 5 minutos, con el portátil en reposo.
+`scripts/escritura/13-barrido-ventiladores.ps1 -Confirmo -PedirRuido` pone los dos ventiladores al 30, 35, 40, 45, 50, 60, 70, 80, 90 y 100 % (20 s cada uno), apunta las RPM y te pide los dB que marque una app de sonómetro en el móvil. Usa solo las escrituras ya aprobadas (modo manual, velocidad y vuelta a automático), prueba la vuelta a automático primero y siempre termina en automático. Aborta si la CPU pasa de 85 °C o la GPU de 80 °C. Dura unos 5 minutos, con el portátil en reposo.
 
 Responde a tres preguntas: qué RPM da cada %, si el firmware respeta 35 % y 45 % o redondea a decenas (como en el AN515-57), y cuánto ruido hace cada paso.
 
@@ -156,7 +156,7 @@ Opcional, solo lectura: `nvidia-smi -q -d TEMPERATURE` para el límite real de l
 
 ### Qué devolver
 
-La carpeta `Escritorio\coolant-probe` (los `09-curva-*.csv` y `10-barrido-*.csv`/`.txt`).
+La carpeta `Escritorio\coolant-probe` (los `12-curva-*.csv` y `13-barrido-*.csv`/`.txt`).
 
 ### Cómo se convierte en la v3
 

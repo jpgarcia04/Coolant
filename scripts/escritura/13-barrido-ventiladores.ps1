@@ -1,5 +1,5 @@
 ﻿<#
-  Coolant - 10 Barrido de ventiladores: RPM y ruido frente a % (ESCRITURA)
+  Coolant - 13 Barrido de ventiladores: RPM y ruido frente a % (ESCRITURA)
   ESCRIBE en el firmware, con las mismas dos llamadas ya probadas en 06 y en la app:
     SetGamingFanBehavior (modo 1 = auto, 3 = manual) y SetGamingFanSpeed (1 = CPU, 4 = GPU).
   No usa ninguna escritura nueva. Necesita el OK explícito de JP antes de correrlo.
@@ -20,8 +20,8 @@
 
   Cómo correrlo: portátil en reposo (sin juegos ni compilaciones), enchufado, ventana de NitroSense
   y Coolant cerrados (o Coolant en Automático), PowerShell como administrador. Dura unos 5 min.
-    .\10-barrido-ventiladores.ps1 -Confirmo
-    .\10-barrido-ventiladores.ps1 -Confirmo -PedirRuido      # pide los dB en cada paso
+    .\13-barrido-ventiladores.ps1 -Confirmo
+    .\13-barrido-ventiladores.ps1 -Confirmo -PedirRuido      # pide los dB en cada paso
   Para el ruido: móvil a unos 30 cm delante del teclado, en la misma posición todo el rato,
   habitación en silencio. Mide antes el ruido de fondo con el portátil apagado o al 0 % de carga.
   Emergencia: .\06-probar-ventiladores.ps1 -Confirmo -SoloAuto
@@ -42,8 +42,8 @@ if (-not $Confirmo) { Write-Warning 'Este script escribe en el firmware. Añade 
 $Pasos = $Pasos | Where-Object { $_ -ge 30 -and $_ -le 100 } | Sort-Object -Unique
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-Start-Transcript -Path (Join-Path $OutDir "10-barrido-$stamp.txt") | Out-Null
-$csv = Join-Path $OutDir "10-barrido-$stamp.csv"
+Start-Transcript -Path (Join-Path $OutDir "13-barrido-$stamp.txt") | Out-Null
+$csv = Join-Path $OutDir "13-barrido-$stamp.csv"
 
 $GUID_GAMING = '7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56'
 $FANMODE = @{ 0 = '?(0)'; 1 = 'auto'; 2 = 'máximo'; 3 = 'manual' }

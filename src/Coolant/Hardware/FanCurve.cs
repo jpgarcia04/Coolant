@@ -50,7 +50,7 @@ public static class CurveStore
 
     // Preajustes v2: estimados con datos públicos del i5-13420H, la RTX 4050 Laptop y reviews del
     // ANV15-51, más tres medidas en el portátil de JP. Justificación en docs/curvas.md; la v3 saldrá
-    // de medir (scripts 09 y 10). Tramo plano al 30 % abajo para no reaccionar a los picos de la CPU,
+    // de medir (scripts 12 y 13). Tramo plano al 30 % abajo para no reaccionar a los picos de la CPU,
     // y todas llegan al 100 % antes de los límites de FanGuard (CPU 90 °C, GPU 85 °C).
     public static IReadOnlyList<CurveSet> Presets { get; } =
     [
