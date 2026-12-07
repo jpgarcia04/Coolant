@@ -380,37 +380,44 @@ internal sealed class TrayContext : ApplicationContext
 
     private void Refresh()
     {
+        // Convivencia: mientras la ventana de NitroSense esté abierta, Coolant se aparta del todo. Le deja los
+        // ventiladores al firmware y deja de leer WMI. En las pruebas del 2026-12-07, NitroSense se quedaba en
+        // blanco con los ventiladores en manual, y se congelaba si Coolant leía a la vez (los dos usan los
+        // mismos métodos del firmware).
+        bool nsOpen = NitroSenseWindowOpen();
+        if (nsOpen)
+        {
+            if (!_yieldingToNitroSense)
+            {
+                _yieldingToNitroSense = true;
+                if (_fans.ManualActive)
+                {
+                    if (_curves.Active is not null) _curves.Pause(); else _form.SetFanManualUi(false);
+                    _fans.RestoreAuto();
+                }
+                UpdateInterval();
+                _tray.Text = "Coolant: en pausa mientras NitroSense está abierto";
+                if (_curves.Active is not null) _form.SetCurveInfo("en pausa (NitroSense abierto)");
+                Notify("NitroSense está abierto: Coolant se aparta (ventiladores en automático) hasta que lo cierres.", ToolTipIcon.Info);
+            }
+            return;
+        }
+        bool justReturned = _yieldingToNitroSense;
+        _yieldingToNitroSense = false;
+
         SensorSnapshot s;
         try { s = _wmi.ReadAll(); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
 
         bool curve = _curves.Active is not null;
         bool notified = false;
-
-        // Convivencia: con la ventana de NitroSense abierta, los ventiladores se le dejan al firmware.
-        // En la prueba del 2026-12-07, NitroSense se quedaba en blanco con los ventiladores en manual.
-        if (_fans.ManualActive || curve || _yieldingToNitroSense)
+        if (justReturned)
         {
-            bool nsOpen = NitroSenseWindowOpen();
-            if (nsOpen && !_yieldingToNitroSense)
-            {
-                _yieldingToNitroSense = true;
-                if (_fans.ManualActive)
-                {
-                    if (curve) _curves.Pause(); else _form.SetFanManualUi(false);
-                    _fans.RestoreAuto();
-                }
-                UpdateInterval();
-                Notify("NitroSense está abierto: ventiladores en automático mientras siga abierto.", ToolTipIcon.Info);
-                notified = true;
-            }
-            else if (!nsOpen && _yieldingToNitroSense)
-            {
-                _yieldingToNitroSense = false;
-                if (curve) Notify("NitroSense cerrado: vuelve la curva.", ToolTipIcon.Info);
-                notified = true;
-            }
+            UpdateInterval();
+            Notify(curve ? "NitroSense cerrado: vuelve la curva." : "NitroSense cerrado: Coolant vuelve a leer.", ToolTipIcon.Info);
+            notified = true;
         }
+
         if (_fans.SyncWithFirmware(s))
         {
             if (!curve) _form.SetFanManualUi(false);
@@ -436,7 +443,7 @@ internal sealed class TrayContext : ApplicationContext
             notified = true;
         }
 
-        switch (_yieldingToNitroSense ? FanCurveController.Change.None : _curves.Tick(s))
+        switch (_curves.Tick(s))
         {
             case FanCurveController.Change.Paused when !notified:
                 Notify("Falta una temperatura: ventiladores en automático y la curva en pausa.", ToolTipIcon.Warning);
