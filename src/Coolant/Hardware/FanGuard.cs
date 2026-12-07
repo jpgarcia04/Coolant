@@ -7,8 +7,8 @@ namespace Coolant.Hardware;
 /// Garantiza que los ventiladores vuelven a automático:
 ///   - al salir de la app (normal, por excepción no controlada o al cerrar sesión / apagar);
 ///   - si en modo manual la CPU o la GPU superan un límite de temperatura.
-/// Limitación conocida: si se mata el proceso (Administrador de tareas), no hay código que corra.
-/// Para eso hará falta un vigilante aparte (pendiente, ver docs/estado.md).
+/// Si se mata el proceso (Administrador de tareas) no corre código de Coolant: eso lo cubre FanWatchdog,
+/// un proceso aparte que se lanza al pasar a manual.
 /// </summary>
 public sealed class FanGuard : IDisposable
 {
@@ -17,6 +17,7 @@ public sealed class FanGuard : IDisposable
 
     private readonly AcerWmi _wmi;
     private int _restored;
+    private int _autoReads;
 
     public bool ManualActive { get; private set; }
 
@@ -35,10 +36,34 @@ public sealed class FanGuard : IDisposable
         if (!ok) { RestoreAuto(); return false; }
         ManualActive = true;
         Interlocked.Exchange(ref _restored, 0);
+        FanWatchdog.EnsureRunning(); // por si Coolant muere sin poder volver a auto
         return true;
     }
 
-    public bool SetSpeed(int percent) => ManualActive && _wmi.SetFanSpeed(percent);
+    public bool SetSpeed(int percent)
+    {
+        if (!ManualActive) return false;
+        FanWatchdog.EnsureRunning(); // si se cerró por inactividad o lo mataron, se relanza
+        return _wmi.SetFanSpeed(percent);
+    }
+
+    /// <summary>
+    /// Llamar en cada lectura: si el firmware ya está en automático (lo hizo el vigilante, NitroSense u
+    /// otro programa), Coolant deja de considerarse en manual. Devuelve true si cambió.
+    /// </summary>
+    public bool SyncWithFirmware(SensorSnapshot s)
+    {
+        if (!ManualActive || s.FanModes.Cpu == FanMode.Manual || s.FanModes.Gpu == FanMode.Manual)
+        {
+            _autoReads = 0;
+            return false;
+        }
+        // Dos lecturas seguidas, para no soltar el manual por una lectura rara justo tras cambiarlo.
+        if (++_autoReads < 2) return false;
+        _autoReads = 0;
+        ManualActive = false;
+        return true;
+    }
 
     public bool RestoreAuto()
     {

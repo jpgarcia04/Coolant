@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-04.
+Última actualización: 2026-12-07.
 
 ## Hecho
 
@@ -27,13 +27,34 @@ dotnet run -c Release
 - Limitación conocida: si se mata el proceso de Coolant con los ventiladores en manual, se quedan en manual. Pendiente: un vigilante (por ejemplo, una tarea programada que vuelva a auto si Coolant no está corriendo).
 - 2026-12-04: preparado `scripts/escritura/07-probar-bateria.ps1` (cambia el modo salud al contrario, vigila y restaura). Corrido con OK de JP el 2026-12-07: al quitar el límite empezó a cargar (~36 W, de 79 a 80 %); restaurado y verificado. `uReturn` = 0 en ambos sentidos.
 - 2026-12-07: la app tiene el interruptor **Carga máxima 80 % / 100 %** (ventana y menú de la bandeja), por `BatteryWmi`. Sin compilar en el entorno de Claude.
+- 2026-12-07: **atajo global Ctrl+Alt+Mayús+B** para alternar la carga 80/100 sin abrir la ventana (`Platform/GlobalHotkey.cs`, `RegisterHotKey`). Se descartó Ctrl+Alt+B porque Ctrl+Alt equivale a AltGr en teclado español, y Win+Alt+B porque es el atajo de HDR de Windows 11. Si otro programa ya tiene la combinación, Coolant avisa al arrancar. El atajo aparece junto a la opción en el menú de la bandeja. Reutiliza la escritura de batería ya aprobada y probada; no hay escritura nueva.
+- 2026-12-07: **icono propio** (gota con ventilador) en `src/Coolant/Assets/coolant.ico`, para la bandeja, la ventana y el `.exe`. Se regenera con `python tools/make-icon.py` (Pillow).
+- 2026-12-07: **Iniciar con Windows sin UAC** (`Platform/Autostart.cs`): opción marcable en el menú de la bandeja que crea una tarea programada `Coolant` al iniciar sesión, con privilegios elevados, sin parar con batería, sin límite de tiempo y prioridad normal. Arranca con `--tray` (solo icono, sin ventana) y reintenta abrir WMI durante 20 s por si el servicio aún no está listo. Desactivarla borra la tarea. Revertir a mano: `schtasks /Delete /TN Coolant /F`. Si la tarea apunta a otra copia del `.exe`, avisa y no la cambia sola.
+- Aviso de seguridad del inicio con Windows: una tarea elevada que lanza un `.exe` en una carpeta que el usuario puede escribir (Documentos, `bin\`) permite a cualquier programa sustituirlo y obtener admin sin UAC. Por eso la app pregunta antes si no está en `C:\Program Files`. Instalación recomendada (PowerShell como admin, desde la raíz del repo):
+  ```powershell
+  dotnet publish src\Coolant -c Release -o "C:\Program Files\Coolant"
+  & "C:\Program Files\Coolant\Coolant.exe"
+  ```
+  Después, en la bandeja: "Iniciar con Windows". Para actualizar: salir de Coolant y repetir el `publish`.
+- 2026-12-07, primera prueba de JP (publicado en `C:\Program Files\Coolant`): arranca, icono bien en bandeja y ventana, el atajo queda registrado y cambia la carga, pero **no se veía ningún aviso** (las notificaciones de Windows no salían) y **al cerrar la ventana y volver a abrir el .exe no pasaba nada** (la segunda instancia salía en silencio). Arreglado:
+  - Aviso propio en pantalla (`OsdForm`, abajo en el centro, sin robar el foco) para toda la información; los avisos importantes van además a las notificaciones de Windows.
+  - Abrir `Coolant.exe` con la app ya en marcha muestra su ventana (evento con nombre `Local\Coolant.Show`).
+  - Arranque: 1072 ms la primera vez desde Program Files (antes 552 ms con `dotnet run`); pendiente medir una segunda apertura.
+  - Probado por JP el 2026-12-07: el aviso en pantalla sale con el atajo y reabrir el .exe muestra la ventana.
+- 2026-12-07: **vigilante de ventiladores** (`Hardware/FanWatchdog.cs`). Al pasar a manual, Coolant lanza `Coolant.exe --watchdog <pid>`, un segundo proceso sin interfaz que hereda la elevación. Cada 2 s: si Coolant ya no existe y los ventiladores siguen en manual, los vuelve a automático; si la CPU llega a 90 °C o la GPU a 85 °C en manual (aunque Coolant esté colgado), también. Solo usa la escritura de vuelta a automático, ya probada. Se cierra solo tras 30 s seguidos en automático, y Coolant lo relanza al volver a manual o al mover la velocidad. Registro en `%LOCALAPPDATA%\Coolant\coolant.log`. Coolant detecta si el firmware volvió a automático (dos lecturas seguidas) y actualiza la interfaz con un aviso.
+  - Limitación: "Finalizar árbol de procesos" mata también al vigilante. Un apagado forzado tampoco lo cubre, pero el firmware arranca en automático.
+  - Reversión de emergencia si algo falla: `.\scripts\escritura\06-probar-ventiladores.ps1 -Confirmo -SoloAuto`, o abrir Coolant y "Ventiladores en automático".
+  - **Probado por JP el 2026-12-07**: manual 60 %, proceso principal matado con `Stop-Process -Force`, el vigilante volvió a automático y lo verificó (CPU Auto, GPU Auto). El registro salía con tildes rotas en PowerShell 5.1: ahora se escribe en UTF-8 con BOM (borra `coolant.log` para que se cree de nuevo).
+- 2026-12-07: **inicio con Windows probado por JP**: Coolant arranca en la bandeja sin aviso de UAC.
+- 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
+## Pendiente
 
 1. Convivencia con NitroSense a más largo plazo: ¿pisa el perfil al cambiar de enchufe a batería, al despertar o al abrir su ventana?
 2. Probar `SetGamingFanTable`/`GetGamingFanTable` (curvas) solo leyendo primero.
-3. Ventiladores: decidir el diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.
+3. Ventiladores: diseño de curvas propias en la app (temperatura → %), con vuelta a auto si la app se cierra o falla.
 4. Investigar la recepción del evento de la tecla Nitro en Windows.
-5. Empezar el esqueleto de la app en C# (solo lectura de sensores) en paralelo.
+5. Hacer configurable el atajo (ahora fijo en el código).
 
 ## Decisiones
 
@@ -41,8 +62,10 @@ dotnet run -c Release
 - Solo lectura por defecto; ninguna escritura sin OK explícito de JP y reversión probada; nunca EC ni BIOS. NitroSense se queda instalado.
 - Sin plazos.
 - Licencia: **pendiente**. GPL-3.0 solo si reutilizamos código GPL.
+- Arranque con Windows por tarea programada elevada (no por la clave Run del registro, que mostraría el aviso de UAC en cada inicio). Desactivado por defecto; lo activa JP desde la bandeja.
+- Atajo de batería: Ctrl+Alt+Mayús+B.
 
 ## Preguntas abiertas
 
-- ¿Los métodos de `root\WMI` exigen administrador en este portátil? Si sí, ¿tarea programada elevada al iniciar sesión, como G-Helper?
+- ¿Los métodos de `root\WMI` funcionan sin administrador? No comprobado (todas las pruebas se hicieron como admin). La app pide admin en el manifiesto y evita el aviso de UAC con la tarea programada elevada, como G-Helper.
 - ¿El límite de batería sobrevive a un reinicio?
