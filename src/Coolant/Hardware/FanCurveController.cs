@@ -4,7 +4,9 @@ namespace Coolant.Hardware;
 /// Aplica una curva propia: en cada lectura calcula el % de cada ventilador según su temperatura y lo
 /// fija en modo manual a través de FanGuard (así siguen valiendo sus límites, la vuelta a auto al salir
 /// y el vigilante).
-///   - Sube de golpe y baja como mucho 3 puntos por lectura, para que no oscile.
+///   - Sube como mucho 10 puntos por lectura (de golpe a partir de 80 °C CPU / 75 °C GPU, por seguridad)
+///     y baja como mucho 3, para que los picos cortos de la CPU no hagan bombear al ventilador.
+///     (Recomendación de docs/curvas.md, sección 6.)
 ///   - Solo escribe si el cambio es de 2 puntos o más (menos escrituras WMI).
 ///   - Si FanGuard o el vigilante vuelven a automático por temperatura, la curva queda en pausa y se
 ///     reanuda sola cuando la CPU y la GPU bajan 10 °C por debajo de sus límites.
@@ -13,6 +15,9 @@ namespace Coolant.Hardware;
 public sealed class FanCurveController
 {
     private const int MaxStepDown = 3;
+    private const int MaxStepUp = 10;
+    private const int CpuHotTemp = 80;
+    private const int GpuHotTemp = 75;
     private const int MinChange = 2;
     private const int ResumeMargin = 10;
 
@@ -70,8 +75,8 @@ public sealed class FanCurveController
             return Change.Resumed;
         }
 
-        int cpu = Next(CpuPercent, set.Cpu.Evaluate(cpuT));
-        int gpu = Next(GpuPercent, set.Gpu.Evaluate(gpuT));
+        int cpu = Next(CpuPercent, set.Cpu.Evaluate(cpuT), cpuT >= CpuHotTemp);
+        int gpu = Next(GpuPercent, set.Gpu.Evaluate(gpuT), gpuT >= GpuHotTemp);
         if (Math.Abs(cpu - CpuPercent) < MinChange && Math.Abs(gpu - GpuPercent) < MinChange) return Change.None;
 
         if (!_fans.SetSpeeds(cpu, gpu))
@@ -84,6 +89,8 @@ public sealed class FanCurveController
         return Change.None;
     }
 
-    private static int Next(int current, int target) =>
-        target >= current ? target : Math.Max(target, current - MaxStepDown);
+    private static int Next(int current, int target, bool hot) =>
+        target >= current
+            ? (hot ? target : Math.Min(target, current + MaxStepUp))
+            : Math.Max(target, current - MaxStepDown);
 }

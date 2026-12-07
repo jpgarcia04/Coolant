@@ -1,0 +1,40 @@
+using System.Text.Json;
+
+namespace Coolant;
+
+/// <summary>Ajustes de Coolant en %LOCALAPPDATA%\Coolant\settings.json. Si el archivo falta o está mal, valores por defecto.</summary>
+internal sealed class Settings
+{
+    public bool NitroKeyEnabled { get; set; }
+    public uint? NitroKeyScan { get; set; }
+    public bool NitroKeyExtended { get; set; }
+
+    private static readonly string FilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "settings.json");
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static Settings Load()
+    {
+        try
+        {
+            return File.Exists(FilePath)
+                ? JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Json) ?? new Settings()
+                : new Settings();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new Settings();
+        }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}

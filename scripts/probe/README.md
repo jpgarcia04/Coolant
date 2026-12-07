@@ -9,6 +9,7 @@ Ninguno de estos scripts cambia nada del hardware: no llaman a métodos `Set*`, 
 | `03-leer-sensores.ps1` | Llama solo a métodos `Get*` de una lista blanca: sensores soportados, temperaturas, RPM, perfil actual y soportados, modo de ventiladores y estado del límite de batería. | Sí |
 | `05-leer-ventiladores.ps1` | Modo y velocidad de los ventiladores y `GetGamingFanTable` en crudo. | Sí |
 | `08-sondear-tabla-ventiladores.ps1` | Firma de `Get/SetGamingFanTable` (sin invocar el `Set`) y `GetGamingFanTable` con varias entradas. | Sí |
+| `11-escuchar-tecla-nitro.ps1` | Escucha 25 s los eventos WMI de Acer y, del teclado, solo las teclas con código virtual 0xFF (la de NitroSense). No bloquea nada ni registra lo que escribes. | Sí |
 
 ## Cómo correrlos
 
