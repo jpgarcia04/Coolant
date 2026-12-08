@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/jpgarcia04/coolant/releases/latest"><img alt="Descargar" src="https://img.shields.io/github/v/release/jpgarcia04/coolant?label=descargar&color=4FD8EB"></a>
-  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0F1216">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0F1216">
   <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8-512BD4">
   <img alt="Probado en Acer Nitro V15 ANV15-51" src="https://img.shields.io/badge/probado%20en-ANV15--51-FFB547">
   <!-- LICENCIA: pendiente de decidir. Cuando haya archivo LICENSE, añadir aquí su insignia. -->
@@ -75,16 +75,14 @@ Otros Acer con NitroSense usan la misma interfaz WMI (`AcerGamingFunction`), as�
 
 1. Descarga **`Coolant-Setup.exe`** de la [última versión](https://github.com/jpgarcia04/coolant/releases/latest).
 2. Ejecútalo. Windows pedirá permiso de administrador: Coolant lo necesita para hablar con el firmware, igual que NitroSense.
-3. Abre Coolant desde el menú Inicio. El icono de la gota aparece junto al reloj.
-4. Opcional, desde el menú del icono: **Iniciar con Windows** y **Tecla NitroSense abre Coolant**.
+3. El instalador lo deja en `C:\Program Files\Coolant`, con acceso directo en el menú Inicio (y en el escritorio, si lo marcas). La casilla **Iniciar Coolant con Windows** viene marcada: arranca en la bandeja, sin aviso de UAC.
+4. El icono de la gota aparece junto al reloj. Desde su menú puedes activar **Tecla NitroSense abre Coolant**.
 
-<!-- PENDIENTE: confirmar con el instalador si incluye el runtime de .NET 8 o hay que instalar el .NET 8 Desktop Runtime, dónde instala y cómo se desinstala. -->
+**Requisitos:** Windows 10 u 11 de 64 bits (probado en Windows 11) y un portátil Acer con NitroSense (ver [Modelos compatibles](#modelos-compatibles)). No hace falta instalar .NET: el instalador lo lleva dentro.
 
-**Requisitos:** Windows 11 de 64 bits y un portátil Acer con NitroSense (ver [Modelos compatibles](#modelos-compatibles)).
+**Actualizar o desinstalar:** ejecuta el instalador nuevo encima, o desinstala desde *Configuración > Aplicaciones*. En los dos casos Coolant se cierra limpio y deja los ventiladores en automático. Tus ajustes se quedan en `%LOCALAPPDATA%\Coolant\` (`settings.json`, `curvas.json`, `perfiles-por-app.json` y el registro `coolant.log`); borra esa carpeta a mano si no los quieres.
 
 **No hace falta desinstalar NitroSense.** Pueden convivir: los servicios de Acer no pisan el perfil, el límite de batería ni los ventiladores que pone Coolant. Si abres la ventana de NitroSense, Coolant deja los ventiladores en automático y se aparta hasta que la cierres.
-
-Tus ajustes se guardan en `%LOCALAPPDATA%\Coolant\` (`settings.json`, `curvas.json`, `perfiles-por-app.json` y el registro `coolant.log`).
 
 ## Seguridad
 
@@ -118,7 +116,16 @@ dotnet run --project src\Coolant -c Release
 dotnet publish src\Coolant -c Release -o "C:\Program Files\Coolant"
 ```
 
-Instálalo en `C:\Program Files` si vas a usar *Iniciar con Windows*: la tarea de inicio se ejecuta con permisos de administrador, y una carpeta que cualquier programa puede escribir (Documentos, `bin\`) permitiría sustituir el `.exe`.
+Para generar el instalador hace falta además [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```powershell
+dotnet publish src\Coolant -c Release -r win-x64 --self-contained true -o publish
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\coolant.iss   # → installer\Output\Coolant-Setup.exe
+```
+
+GitHub Actions lo compila solo (`.github/workflows/instalador.yml`) en cada PR y en cada push a `main`, y lo publica en Releases al subir una etiqueta `v*`.
+
+Si publicas a mano, instálalo en `C:\Program Files` si vas a usar *Iniciar con Windows*: la tarea de inicio se ejecuta con permisos de administrador, y una carpeta que cualquier programa puede escribir (Documentos, `bin\`) permitiría sustituir el `.exe`.
 
 Pruebas sin hardware (lógica de curvas, detector de EC y sugerencias):
 
