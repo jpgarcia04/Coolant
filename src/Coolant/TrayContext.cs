@@ -59,6 +59,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly GlobalHotkey? _batteryHotkey;
     private readonly OsdForm _osd = new();
     private readonly RegisteredWaitHandle _showWait;
+    // El instalador pide salir (Coolant.exe --exit) antes de actualizar o desinstalar.
+    private readonly EventWaitHandle _exitSignal = new(false, EventResetMode.AutoReset, Program.ExitEventName);
+    private readonly RegisteredWaitHandle _exitWait;
     private readonly NotifyIcon _tray;
     private readonly MainForm _form;
     private readonly System.Windows.Forms.Timer _timer;
@@ -108,6 +111,10 @@ internal sealed class TrayContext : ApplicationContext
         _ = _form.Handle;
         _showWait = ThreadPool.RegisterWaitForSingleObject(showSignal,
             (_, _) => _form.BeginInvoke(ShowForm), null, Timeout.Infinite, executeOnlyOnce: false);
+
+        _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitSignal,
+            (_, _) => _form.BeginInvoke(() => { FanWatchdog.Log("coolant: el instalador pide salir"); ExitThread(); }),
+            null, Timeout.Infinite, executeOnlyOnce: true);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => ShowForm());
@@ -774,6 +781,8 @@ internal sealed class TrayContext : ApplicationContext
         _learnTimeout.Stop();
         _nitroKey.Dispose();
         _showWait.Unregister(null);
+        _exitWait.Unregister(null);
+        _exitSignal.Dispose();
         _osd.Dispose();
         _fans.Dispose(); // vuelve a automático si estaba en manual
         _battery?.Dispose();
