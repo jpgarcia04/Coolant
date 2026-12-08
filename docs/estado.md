@@ -87,7 +87,7 @@ dotnet run -c Release
 3. Probar las curvas en el portátil y ajustar los preajustes con medidas reales (ruido y temperaturas). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
 4. Tecla Nitro: hecho (Fn+Win sigue funcionando con el gancho activo, probado por JP).
 5. Hacer configurable el atajo (ahora fijo en el código).
-6. Rediseño de la interfaz: **la app ya tiene la ventana nueva** (Inicio y Ventiladores, WinForms + GDI+, ver diseno.md "Cómo está hecho en la app"). Compilada aquí, **sin probar en Windows**: falta que JP la instale y compruebe aspecto, botones (perfil, ventiladores auto/manual/curva, batería), uso de GPU frente al Administrador de tareas y RAM (objetivo ≤50 MB). Después: teclado, pestañas Modos/Batería si hacen falta, editor de curvas de la maqueta.
+6. Rediseño de la interfaz: **la app ya tiene la ventana nueva** (Inicio y Ventiladores, WinForms + GDI+, ver diseno.md "Cómo está hecho en la app"). Probada por JP el 2026-12-08: aspecto bien, 35 MB, 483 ms de arranque, botones probados. Falta comparar el uso de GPU con el Administrador de tareas jugando. Después: teclado, pestañas Modos/Batería si hacen falta, editor de curvas de la maqueta.
 
 ## Decisiones
 
