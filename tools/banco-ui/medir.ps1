@@ -1,7 +1,7 @@
 ﻿# Banco de pruebas de la interfaz: WPF frente a WinForms.
 # NO toca el hardware: no usa WMI ni nada de Acer, y no necesita administrador.
 # Uso, desde la raíz del repo:   .\tools\banco-ui\medir.ps1
-# Tarda unos 3 minutos. Mientras corre, no uses el portátil (se abren y cierran ventanas solas).
+# Tarda unos 4 minutos. Mientras corre, no uses el portátil (se abren y cierran ventanas solas).
 param([int]$Veces = 3)
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -19,7 +19,7 @@ if (Test-Path $errores) { Remove-Item $errores }
 
 # Alterna los modos para que ninguno salga favorecido por la caché del disco.
 for ($i = 1; $i -le $Veces; $i++) {
-    foreach ($modo in '--winforms', '--wpf') {
+    foreach ($modo in '--winforms', '--wpf', '--wpf-segoe') {
         Write-Host ("Vuelta {0} de {1}: {2} (unos 22 s)..." -f $i, $Veces, $modo.TrimStart('-'))
         Start-Process -FilePath $exe -ArgumentList $modo, '--auto' -Wait
         Start-Sleep -Seconds 2
@@ -31,7 +31,7 @@ if (-not (Test-Path $log)) { throw 'No se guardó ninguna medida.' }
 $filas = Import-Csv $log -Delimiter ';'
 Write-Host ''
 Write-Host 'Todas las vueltas:'
-$filas | Format-Table modo, arranque_proceso_ms, arranque_main_ms, privada_15s_mb, ws_15s_mb, cpu_abierta_pct, privada_cerrada_mb, ws_cerrada_mb -AutoSize
+$filas | Format-Table modo, ventana_creada_ms, arranque_proceso_ms, arranque_main_ms, privada_15s_mb, ws_15s_mb, cpu_abierta_pct, privada_cerrada_mb, ws_cerrada_mb -AutoSize
 
 function Media($modo, $campo) {
     # Sin la primera vuelta de cada modo (arranque en frío).
@@ -39,10 +39,11 @@ function Media($modo, $campo) {
     if ($v.Count -eq 0) { $v = @($filas | Where-Object modo -eq $modo | ForEach-Object { [double]::Parse($_.$campo, $inv) }) }
     ($v | Measure-Object -Average).Average
 }
-$res = foreach ($m in 'winforms', 'wpf') {
+$res = foreach ($m in 'winforms', 'wpf', 'wpf-segoe') {
     if (-not ($filas | Where-Object modo -eq $m)) { continue }
     [pscustomobject]@{
         Modo                   = $m
+        'Ventana creada (ms)'  = [math]::Round((Media $m 'ventana_creada_ms'))
         'Arranque (ms)'        = [math]::Round((Media $m 'arranque_proceso_ms'))
         'RAM abierta (MB)'     = [math]::Round((Media $m 'privada_15s_mb'), 1)
         'Working set (MB)'     = [math]::Round((Media $m 'ws_15s_mb'), 1)

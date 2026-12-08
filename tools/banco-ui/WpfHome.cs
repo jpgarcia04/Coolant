@@ -17,11 +17,13 @@ namespace BancoUi;
 /// </summary>
 internal static class WpfHome
 {
-    public static void Run()
+    public static void Run(bool systemFonts)
     {
-        var metrics = new Metrics("wpf");
+        FontChoice.System = systemFonts; // antes de tocar Theme: su constructor estático lo lee
+        var metrics = new Metrics(systemFonts ? "wpf-segoe" : "wpf");
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         HomeWindow win = new();
+        metrics.Built();
         win.ContentRendered += (_, _) =>
         {
             metrics.FirstFrame();
@@ -48,6 +50,9 @@ internal static class WpfHome
     }
 }
 
+/// <summary>true: Segoe UI del sistema en vez de las fuentes de la marca (en otra clase para fijarlo antes de que Theme se inicialice).</summary>
+internal static class FontChoice { public static bool System; }
+
 internal static class Theme
 {
     public static Color C(uint rgb, byte a = 255) => Color.FromArgb(a, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
@@ -65,6 +70,12 @@ internal static class Theme
 
     static Theme()
     {
+        if (FontChoice.System)
+        {
+            Display = new FontFamily("Segoe UI Variable Display, Segoe UI");
+            Ui = new FontFamily("Segoe UI");
+            return;
+        }
         var fonts = new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "fonts") + System.IO.Path.DirectorySeparatorChar);
         Display = new FontFamily(fonts, "./#Unbounded");
         Ui = new FontFamily(fonts, "./#Manrope");

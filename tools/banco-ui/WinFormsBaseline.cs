@@ -43,6 +43,7 @@ internal static class WinFormsBaseline
         batt.Controls.Add(new RadioButton { Text = "100 %", AutoSize = true, Appearance = Appearance.Button });
         grid.Controls.Add(batt); grid.SetColumnSpan(batt, 2);
         form.Controls.Add(grid);
+        metrics.Built();
 
         void Paint()
         {
