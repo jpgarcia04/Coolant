@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-07.
+Última actualización: 2026-12-08.
 
 ## Hecho
 
@@ -77,6 +77,7 @@ dotnet run -c Release
   - JP desactivó la tarea `NitroSenseLauncher` (respaldo XML en su equipo; revertir con `Enable-ScheduledTask -TaskName NitroSenseLauncher`), reinició el servicio WLAN (de 7,2 GB a 5 MB, lecturas de disco a ~0) y reinició el equipo. Después, 25 min con Coolant abierto y cerrado **sin un solo tirón**.
   - Pendiente: vigilar `wlanext.exe` (si vuelve a crecer, quitar o actualizar PROSet); actualizar el software de Acer; poner los servicios de Acer en manual solo cuando JP deje NitroSense del todo (decisión suya).
   - El registro viejo sin BOM se borra solo la primera vez, para que las tildes salgan bien.
+- 2026-12-08: **rediseño de la interfaz, maqueta**. Propuesta visual completa en [diseno.md](diseno.md) y maqueta interactiva en `design/prototipo/index.html` (abrir en el navegador, datos simulados). Identidad propia: acento que sigue a la temperatura (azul hielo → ámbar → rojo brasa), logo de gota con turbina, animación de arranque, núcleo circular CPU/GPU, editor de curvas arrastrable, panel de supervisión fijo. JP aprobó el aspecto (pidió CPU y GPU al mismo nivel, uso y RAM en Inicio: hecho en la v2). **No se ha tocado la app.** Antes de pasar a WPF hay que medir: banco de pruebas en `tools/banco-ui/` (`.\tools\banco-ui\medir.ps1`, sin hardware, sin admin, ~3 min). Corrido por JP: WPF ocupa ~90 MB solo con una ventana vacía y ~179 MB con el Inicio (WinForms: 17 MB). **WPF descartado** (JP confirmó probar WinForms; objetivo: 50 MB o menos, negociable). Resultados en diseno.md. Modo `winforms-dibujo` (Inicio dibujado a mano con GDI+) medido por JP: **0,26 s, 23 MB abierta, 19 MB cerrada, 0,6 % CPU**. Camino elegido: WinForms + GDI+. v2 (botones, gráficas, arcos suaves): 25 MB, 1,2 % CPU; JP la vio y le parece bien. Llevada a `src/Coolant` el mismo día (MainForm nueva, `UI/`, `Platform/SystemStats.cs`). Primera prueba de JP: se ve bien, 31-35 MB. **Incidente del EC (2026-12-08, 6:00):** el firmware dio CPU 25 °C con 69 % de uso y ventiladores a 0 rpm, **también en NitroSense** (no era Coolant); se arregló con un apagado completo. Mientras pasa, la protección de Coolant (que lee el mismo sensor) no serviría: idea pendiente, avisar si la CPU marca <35 °C con uso alto. GPU a 0 °C = NVIDIA apagada (Optimus): la ventana lo muestra como "Reposo".
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
@@ -86,6 +87,7 @@ dotnet run -c Release
 3. Probar las curvas en el portátil y ajustar los preajustes con medidas reales (ruido y temperaturas). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
 4. Tecla Nitro: hecho (Fn+Win sigue funcionando con el gancho activo, probado por JP).
 5. Hacer configurable el atajo (ahora fijo en el código).
+6. Rediseño de la interfaz: **la app ya tiene la ventana nueva** (Inicio y Ventiladores, WinForms + GDI+, ver diseno.md "Cómo está hecho en la app"). Probada por JP el 2026-12-08: aspecto bien, 35 MB, 483 ms de arranque, botones probados. Falta comparar el uso de GPU con el Administrador de tareas jugando. Después: teclado, pestañas Modos/Batería si hacen falta, editor de curvas de la maqueta.
 
 ## Decisiones
 

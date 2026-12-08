@@ -1,0 +1,72 @@
+namespace Coolant.UI;
+
+/// <summary>
+/// Panel pintado a mano con doble búfer. Dibuja en píxeles lógicos (96 ppp; el escalado a la pantalla lo pone
+/// la transformación) y, mientras pinta, registra zonas clicables o arrastrables con <see cref="Hit"/>.
+/// </summary>
+internal sealed class DrawnPanel : Control
+{
+    private readonly Action<Graphics, RectangleF, DrawnPanel> _paint;
+    private readonly List<(RectangleF Area, Action? Click, Action<float>? Drag)> _hits = new();
+    private Action<float>? _dragging;
+    private Action? _dragEnd;
+
+    public DrawnPanel(Action<Graphics, RectangleF, DrawnPanel> paint)
+    {
+        _paint = paint;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
+                 ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
+    }
+
+    /// <summary>Zona que reacciona al clic (y, si se da <paramref name="drag"/>, al arrastre: recibe la X lógica).</summary>
+    public void Hit(RectangleF area, Action? click, Action<float>? drag = null) => _hits.Add((area, click, drag));
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        Gfx.HighQuality(g);
+        g.ScaleTransform(Gfx.K, Gfx.K);
+        _hits.Clear();
+        _paint(g, new RectangleF(0, 0, Width / Gfx.K, Height / Gfx.K), this);
+    }
+
+    private (RectangleF Area, Action? Click, Action<float>? Drag)? Find(Point p)
+    {
+        var lp = new PointF(p.X / Gfx.K, p.Y / Gfx.K);
+        for (int i = _hits.Count - 1; i >= 0; i--)
+            if (_hits[i].Area.Contains(lp)) return _hits[i];
+        return null;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_dragging is not null) { _dragging(e.X / Gfx.K); return; }
+        Cursor = Find(e.Location) is not null ? Cursors.Hand : Cursors.Default;
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || Find(e.Location) is not { } hit) return;
+        if (hit.Drag is not null)
+        {
+            _dragging = hit.Drag;
+            _dragEnd = hit.Click; // en una zona arrastrable, el clic avisa del final del arrastre
+            Capture = true;
+            hit.Drag(e.X / Gfx.K);
+        }
+        else hit.Click?.Invoke();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_dragging is null) return;
+        _dragging = null;
+        Capture = false;
+        var end = _dragEnd;
+        _dragEnd = null;
+        end?.Invoke();
+    }
+}
