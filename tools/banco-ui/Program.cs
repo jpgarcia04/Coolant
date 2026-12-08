@@ -9,6 +9,7 @@ namespace BancoUi;
 // Uso: BancoUi.exe --wpf | --wpf-segoe | --winforms  [--auto]
 // --wpf-segoe: igual que --wpf pero con Segoe UI en vez de Unbounded/Manrope (para aislar el coste de las fuentes).
 // --wpf-vacia: una ventana WPF con un solo texto (¿el retraso es de WPF en este equipo o de nuestra pantalla?).
+// --winforms-dibujo: el Inicio de la maqueta en WinForms dibujado a mano (GDI+), el plan B si WPF no cabe.
 // --wpf-sw:    la pantalla completa pintada por software, sin GPU (¿el retraso es de la GPU o su controlador?).
 // Abre la ventana, mide y a los 20 s escribe una línea en %LOCALAPPDATA%\Coolant\banco-ui.txt y sale.
 // Con --auto no muestra el resumen al final (lo usa medir.ps1).
@@ -28,13 +29,15 @@ internal static class Program
             Directory.CreateDirectory(dir);
             File.AppendAllText(Path.Combine(dir, "banco-ui-error.txt"), $"{DateTime.Now:s} {string.Join(" ", args)}\n{e.ExceptionObject}\n\n");
         };
-        if (Array.IndexOf(args, "--winforms") >= 0) RunWinForms();
+        if (Array.IndexOf(args, "--winforms-dibujo") >= 0) RunWinFormsDrawn();
+        else if (Array.IndexOf(args, "--winforms") >= 0) RunWinForms();
         else RunWpf(args);
         return 0;
     }
 
     // Métodos separados para que el modo WinForms no cargue WPF y al revés.
     [MethodImpl(MethodImplOptions.NoInlining)] private static void RunWinForms() => WinFormsBaseline.Run();
+    [MethodImpl(MethodImplOptions.NoInlining)] private static void RunWinFormsDrawn() => WinFormsDrawn.Run();
     [MethodImpl(MethodImplOptions.NoInlining)] private static void RunWpf(string[] args) => WpfHome.Run(args);
 }
 

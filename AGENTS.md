@@ -48,5 +48,5 @@ C# / .NET en Windows, inspirándose en la arquitectura de G-Helper. Licencia pen
 - `scripts/probe/`: scripts PowerShell de solo lectura para sondear y medir.
 - `scripts/escritura/`: scripts que escriben (cada uno con su reversión).
 - `src/Coolant/`: la app (.NET 8 WinForms). `Hardware/` habla con WMI; `Platform/` con Windows (atajo global, tarea programada).
-- `tools/`: utilidades de desarrollo (generar el icono; `banco-ui/`, banco de pruebas de la interfaz WPF frente a WinForms, sin hardware).
+- `tools/`: utilidades de desarrollo (generar el icono; `banco-ui/`, banco de pruebas de la interfaz: WPF, WinForms y WinForms dibujado a mano, sin hardware).
 - `design/`: maquetas de la interfaz (HTML, se abren en el navegador). Decisiones de diseño en `docs/diseno.md`.

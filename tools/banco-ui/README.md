@@ -15,6 +15,8 @@ Qué mide cada vuelta (se guarda en `%LOCALAPPDATA%\Coolant\banco-ui.txt`):
 - **CPU abierta**: % de CPU del proceso entre los segundos 5 y 15 (las turbinas giran cada fotograma).
 - **RAM cerrada**: memoria privada y working set 5 s después de cerrar la ventana, que es como se quedaría Coolant en la bandeja.
 
+Modos: `winforms` (controles normales, como la ventana actual), `winforms-dibujo` (el Inicio de la maqueta en WinForms, dibujado a mano con GDI+: medidores, gota con la RAM y turbinas a 30 fps, repintando solo las zonas que se mueven), `wpf` (el mismo Inicio en WPF), y para diagnóstico `wpf-segoe`, `wpf-vacia` y `wpf-sw`. Por defecto mide `winforms`, `winforms-dibujo` y `wpf`; se eligen con `-Modos`.
+
 Cómo leerlo: la versión WinForms se parece a la ventana actual, pero sin WMI. Lo que importa es la **diferencia** entre las dos, que se sumaría a lo que gasta Coolant hoy (13 MB privados, 1,1 s).
 
 Para ver una sola versión a mano: `BancoUi.exe --wpf` o `BancoUi.exe --winforms` desde `%TEMP%\coolant-banco-ui`. Al final sale un resumen.

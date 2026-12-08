@@ -2,7 +2,7 @@
 # NO toca el hardware: no usa WMI ni nada de Acer, y no necesita administrador.
 # Uso, desde la raíz del repo:   .\tools\banco-ui\medir.ps1
 # Tarda unos 4 minutos. Mientras corre, no uses el portátil (se abren y cierran ventanas solas).
-param([int]$Veces = 3, [string[]]$Modos = @('winforms', 'wpf', 'wpf-segoe'))
+param([int]$Veces = 3, [string[]]$Modos = @('winforms', 'winforms-dibujo', 'wpf'))
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
