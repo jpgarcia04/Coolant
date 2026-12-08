@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pruebas del editor de curvas y de cuándo se vuelve a poner el modo de ventiladores, sin hardware:
+       dotnet run, con la opción project, en tests\FanEditor.Tests -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Coolant\Hardware\CurveEdit.cs" Link="CurveEdit.cs" />
+    <Compile Include="..\..\src\Coolant\Hardware\FanModeMemory.cs" Link="FanModeMemory.cs" />
+  </ItemGroup>
+</Project>

@@ -53,6 +53,12 @@ public sealed class FanCurveController
         if (Active is not null) Paused = true;
     }
 
+    /// <summary>Cambia la curva activa sin escribir nada: la siguiente lectura ya usa la nueva (con los pasos de siempre).</summary>
+    public void Replace(CurveSet set)
+    {
+        if (Active is not null) Active = set;
+    }
+
     public void Stop()
     {
         Active = null;

@@ -74,7 +74,7 @@ public static class CurveStore
         {
             if (!File.Exists(FilePath))
             {
-                Save(Presets);
+                Write(Presets);
                 return (Presets, null);
             }
             var file = JsonSerializer.Deserialize<Dictionary<string, CurveFile>>(File.ReadAllText(FilePath), Json)
@@ -89,7 +89,14 @@ public static class CurveStore
         }
     }
 
-    private static void Save(IEnumerable<CurveSet> sets)
+    /// <summary>Guarda las curvas (preajustes y personalizada). Devuelve el error, o null si fue bien.</summary>
+    public static string? Save(IEnumerable<CurveSet> sets)
+    {
+        try { Write(sets); return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
+    }
+
+    private static void Write(IEnumerable<CurveSet> sets)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         // A mano en vez de WriteIndented, para que cada curva quede en una línea y sea fácil de editar.

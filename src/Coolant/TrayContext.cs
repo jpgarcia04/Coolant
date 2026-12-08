@@ -23,7 +23,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly CpuLoad _cpuLoad = new();
     private DateTime _ecNextNotify;
     private static readonly TimeSpan EcRenotify = TimeSpan.FromMinutes(15);
-    private readonly IReadOnlyList<CurveSet> _curveSets;
+    private readonly List<CurveSet> _curveSets;
     private readonly string? _curveLoadError;
     private readonly Settings _settings = Settings.Load();
     private readonly NitroKeyHook _nitroKey;
@@ -48,6 +48,17 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
     private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
+    // Recordar el modo de ventiladores: al arrancar (pasado RestoreDelayMs) y al volver de la suspensión se vuelve a
+    // poner el último modo elegido, solo con todo en calma (FanModeMemory). Reintenta cada RestoreRetryMs hasta
+    // RestoreGiveUp si hace calor o falta una lectura.
+    private readonly ToolStripMenuItem _restoreItem = new() { Text = "Recordar modo de ventiladores" };
+    private const int RestoreDelayMs = 15_000, RestoreRetryMs = 30_000;
+    private static readonly TimeSpan RestoreGiveUp = TimeSpan.FromMinutes(5);
+    private readonly System.Windows.Forms.Timer _restoreTimer = new();
+    private DateTime _restoreDeadline;
+    private string _restoreReason = "";
+    private bool _manualBeforeSleep;
+    private SensorSnapshot? _lastSnapshot;
     // Sugerencias de perfil (reglas por app de JP, carga baja, batería): Coolant nunca cambia el perfil solo.
     private readonly ProfileAdvisor _advisor = new(Environment.ProcessorCount);
     private readonly byte _supportedProfiles;
@@ -68,7 +79,9 @@ internal sealed class TrayContext : ApplicationContext
         _battery = battery;
         _fans = new FanGuard(wmi);
         _curves = new FanCurveController(_fans);
-        (_curveSets, _curveLoadError) = CurveStore.Load();
+        IReadOnlyList<CurveSet> loaded;
+        (loaded, _curveLoadError) = CurveStore.Load();
+        _curveSets = loaded.ToList();
         _timer = new System.Windows.Forms.Timer { Interval = FastMs };
         _timer.Tick += (_, _) => Refresh();
 
@@ -81,7 +94,11 @@ internal sealed class TrayContext : ApplicationContext
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
         _form.ProfileRequested += OnProfileRequested;
-        _form.FanRequested += OnFanRequested;
+        _form.FanRequested += (manual, percent) => OnFanRequested(manual, percent);
+        _form.CurveEdited += OnCurveEdited;
+        // Lo último que eligió JP se ve en la ventana aunque no se vuelva a poner (eso depende de RestoreFanMode).
+        _form.SetManualPercent(_settings.FanPercent);
+        if (_settings.FanCurve is string savedCurve) _form.SetCurveName(savedCurve);
 
         // Tecla NitroSense (se crea tras el formulario: necesita el contexto de sincronización de la interfaz).
         _nitroKey = new NitroKeyHook();
@@ -126,6 +143,9 @@ internal sealed class TrayContext : ApplicationContext
         _autostartItem.Click += (_, _) => ToggleAutostart();
         menu.Items.Add(_autostartItem);
         menu.Opening += (_, _) => _autostartItem.Checked = Autostart.GetState() == Autostart.State.On;
+        _restoreItem.Checked = _settings.RestoreFanMode;
+        _restoreItem.Click += (_, _) => ToggleRestoreFanMode();
+        menu.Items.Add(_restoreItem);
         _splashItem.Checked = _settings.StartupAnimation;
         _splashItem.Click += (_, _) =>
         {
@@ -162,6 +182,8 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Start();
 
         _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();
+        _restoreTimer.Tick += (_, _) => TryRestoreFanMode();
+        ScheduleRestore("al arrancar", RestoreDelayMs);
         _statsTimer.Tick += (_, _) => FanWatchdog.Log(CallStats.TakeSummary());
         _statsTimer.Start();
         _hookRefresh.Tick += (_, _) =>
@@ -225,10 +247,12 @@ internal sealed class TrayContext : ApplicationContext
             _suspended = true;
             _timer.Stop();
             _advisor.Pause();
+            _restoreTimer.Stop();
+            _manualBeforeSleep = false;
             if (_fans.ManualActive)
             {
                 if (_curves.Active is not null) _curves.Pause();
-                else _form.SetFanManualUi(false);
+                else { _form.SetFanManualUi(false); _manualBeforeSleep = true; }
                 _fans.RestoreAuto();
                 FanWatchdog.Log("coolant: ventiladores devueltos a automático antes de dormir");
             }
@@ -256,6 +280,10 @@ internal sealed class TrayContext : ApplicationContext
             _cpuLoad.Sample();
             _timer.Start();
             Refresh();
+            // La curva se reanuda sola (quedó en pausa). El manual, solo si estaba puesto al dormir y JP activó
+            // "Recordar modo de ventiladores".
+            if (_manualBeforeSleep) ScheduleRestore("al volver de la suspensión", 2000);
+            _manualBeforeSleep = false;
         }
         FanWatchdog.Log("coolant: de vuelta tras la pausa por energía");
     }
@@ -486,12 +514,14 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnFanRequested(bool manual, int percent)
     {
+        _restoreTimer.Stop(); // lo que elija JP manda sobre lo recordado
         _curves.Stop();
         _yieldingToNitroSense = false;
         bool ok;
         try { ok = manual ? (_fans.ManualActive ? _fans.SetSpeed(percent) : _fans.SetManual(percent)) : _fans.RestoreAuto(); }
         catch (Exception ex) { Debug.WriteLine(ex); _fans.RestoreAuto(); ok = false; }
         if (!ok) Notify("No se pudo aplicar el modo de ventiladores. Quedan en automático.", ToolTipIcon.Warning);
+        else RememberFanMode(manual ? "Manual" : "Auto", manual ? percent : null, null);
         _form.SetFanManualUi(_fans.ManualActive);
         UpdateInterval();
         Refresh();
@@ -499,6 +529,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnCurveRequested(string name)
     {
+        _restoreTimer.Stop();
         _curveAutoNotified = false;
         var set = _curveSets.FirstOrDefault(c => c.Name == name);
         bool ok = false;
@@ -513,9 +544,117 @@ internal sealed class TrayContext : ApplicationContext
             _fans.RestoreAuto();
             Notify($"No se pudo aplicar la curva {name}. Los ventiladores quedan en automático.", ToolTipIcon.Warning);
         }
+        else RememberFanMode("Curve", null, name);
         _form.SetFanModeUi(ok ? FanUiMode.Curve : FanUiMode.Auto);
         UpdateInterval();
         Refresh();
+    }
+
+    /// <summary>Guarda en settings.json el último modo elegido (solo si cambió algo, para no escribir el disco cada vez).</summary>
+    private void RememberFanMode(string mode, int? percent, string? curve)
+    {
+        bool changed = _settings.FanMode != mode;
+        _settings.FanMode = mode;
+        if (percent is int p && p != _settings.FanPercent) { _settings.FanPercent = p; changed = true; }
+        if (curve is not null && curve != _settings.FanCurve) { _settings.FanCurve = curve; changed = true; }
+        if (changed) _settings.Save();
+    }
+
+    private void ToggleRestoreFanMode()
+    {
+        _settings.RestoreFanMode = _restoreItem.Checked = !_settings.RestoreFanMode;
+        _settings.Save();
+        if (!_settings.RestoreFanMode) _restoreTimer.Stop();
+        FanWatchdog.Log($"coolant: recordar modo de ventiladores: {(_settings.RestoreFanMode ? "sí" : "no")}");
+        Notify(_settings.RestoreFanMode
+            ? $"Coolant volverá a poner el modo de ventiladores ({FanModeText()}) al arrancar y al volver de la suspensión."
+            : "Coolant ya no vuelve a poner el modo de ventiladores al arrancar.", ToolTipIcon.Info);
+    }
+
+    private string FanModeText() => _settings.FanMode switch
+    {
+        "Manual" => $"manual {_settings.FanPercent} %",
+        "Curve" => $"curva {_settings.FanCurve}",
+        _ => "automático",
+    };
+
+    private void ScheduleRestore(string reason, int delayMs)
+    {
+        if (!_settings.RestoreFanMode || _settings.FanMode is not ("Manual" or "Curve")) return;
+        _restoreReason = reason;
+        _restoreDeadline = DateTime.Now + RestoreGiveUp + TimeSpan.FromMilliseconds(delayMs);
+        _restoreTimer.Stop();
+        _restoreTimer.Interval = delayMs;
+        _restoreTimer.Start();
+    }
+
+    /// <summary>
+    /// Vuelve a poner el modo recordado si todo está en calma (FanModeMemory). Es la misma escritura que los botones,
+    /// así que sigue protegido por FanGuard (límites, vuelta a auto al salir), el vigilante y el detector de EC colgado.
+    /// </summary>
+    private void TryRestoreFanMode()
+    {
+        _restoreTimer.Stop();
+        if (!_settings.RestoreFanMode) return;
+        var s = _lastSnapshot;
+        var verdict = FanModeMemory.Check(_settings.FanMode, _fans.ManualActive || _curves.Active is not null,
+            busy: _suspended || _yieldingToNitroSense || _power.Suspended || _power.DisplayOff,
+            ecSuspected: _ecHang.Suspected, s?.CpuTemp, s?.GpuTemp, FanGuard.MaxCpuTempManual, FanGuard.MaxGpuTempManual);
+        switch (verdict)
+        {
+            case FanModeMemory.Verdict.Skip:
+                return;
+            case FanModeMemory.Verdict.Wait when DateTime.Now < _restoreDeadline:
+                FanWatchdog.Log($"coolant: modo de ventiladores recordado ({FanModeText()}) {_restoreReason}: espero " +
+                                $"(CPU {Fmt(s?.CpuTemp)} °C, GPU {Fmt(s?.GpuTemp)} °C, EC sospechoso={_ecHang.Suspected}, NitroSense={_yieldingToNitroSense})");
+                _restoreTimer.Interval = RestoreRetryMs;
+                _restoreTimer.Start();
+                return;
+            case FanModeMemory.Verdict.Wait:
+                FanWatchdog.Log($"coolant: modo de ventiladores recordado {_restoreReason}: no se pudo en 5 min; sigue en automático");
+                return;
+        }
+
+        FanWatchdog.Log($"coolant: vuelvo a poner el modo de ventiladores {_restoreReason}: {FanModeText()} " +
+                        $"(CPU {Fmt(s?.CpuTemp)} °C, GPU {Fmt(s?.GpuTemp)} °C)");
+        if (_settings.FanMode == "Curve" && _settings.FanCurve is string name && _curveSets.Any(c => c.Name == name))
+        {
+            _form.SetCurveName(name);
+            OnCurveRequested(name);
+            if (_curves.Active is not null) Notify($"Ventiladores: curva {name} recuperada.", ToolTipIcon.Info);
+        }
+        else if (_settings.FanMode == "Manual")
+        {
+            _form.SetManualPercent(_settings.FanPercent);
+            OnFanRequested(true, _settings.FanPercent);
+            if (_fans.ManualActive) Notify($"Ventiladores: manual {_settings.FanPercent} % recuperado.", ToolTipIcon.Info);
+        }
+        else FanWatchdog.Log($"coolant: la curva recordada ({_settings.FanCurve}) ya no existe; sigue en automático");
+    }
+
+    /// <summary>
+    /// Curva personalizada del editor: se guarda en curvas.json (salvo que el archivo tenga errores: entonces no se
+    /// sobrescribe lo que JP escribió a mano) y, si los ventiladores van con esa curva, se aplica ya.
+    /// </summary>
+    private void OnCurveEdited(CurveSet set)
+    {
+        int i = _curveSets.FindIndex(c => c.Name == set.Name);
+        if (i >= 0) _curveSets[i] = set; else _curveSets.Add(set);
+        if (_curveLoadError is not null)
+            Notify("curvas.json tiene errores, así que no lo sobrescribo: la curva personalizada solo dura hasta cerrar Coolant.", ToolTipIcon.Warning);
+        else if (CurveStore.Save(_curveSets) is string err)
+            Notify($"No se pudo guardar curvas.json: {err}", ToolTipIcon.Warning);
+        FanWatchdog.Log($"coolant: curva {set.Name} editada: CPU {Describe(set.Cpu)}; GPU {Describe(set.Gpu)}");
+        // Con una curva en marcha (o en pausa), la nueva toma el relevo sin escribir nada ahora: en la siguiente lectura
+        // la curva va hacia los valores nuevos con los mismos pasos de siempre (sube 10 puntos, baja 3), y si estaba
+        // en pausa por temperatura sigue en pausa.
+        if (_curves.Active is not null)
+        {
+            _curves.Replace(set);
+            RememberFanMode("Curve", null, set.Name);
+        }
+
+        static string Describe(FanCurve c) => string.Join(" ", c.Points.Select(p => $"{p.Temp}°/{p.Percent}%"));
     }
 
     private bool? ReadBatteryLimit()
@@ -578,6 +717,7 @@ internal sealed class TrayContext : ApplicationContext
         // controla): menos consultas al firmware.
         try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
+        _lastSnapshot = s;
 
 
         bool curve = _curves.Active is not null;
@@ -719,6 +859,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         _power.Dispose();
         _resumeDelay.Stop();
+        _restoreTimer.Stop();
         _timer.Stop();
         _batteryHotkey?.Dispose();
         _statsTimer.Stop();
