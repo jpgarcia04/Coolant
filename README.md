@@ -17,6 +17,8 @@
   <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-4FD8EB"></a>
 </p>
 
+<p align="center"><b>Español</b> · <a href="README.en.md">English</a></p>
+
 <!--
   CAPTURAS PENDIENTES (JP): guardar en docs/img/ con estos nombres, en PNG, tema oscuro tal cual sale la app.
   Ver docs/img/LEEME.md para qué enseñar en cada una.
