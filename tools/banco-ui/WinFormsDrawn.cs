@@ -301,8 +301,20 @@ internal sealed class HeroView : Control
     {
         _heatShown += (Math.Max(_sim.Cpu, _sim.Gpu) - _heatShown) * .5;
         if (Math.Abs(_heatShown - _heatInBg) > 1.5) { RebuildBg(); Invalidate(); }
-        RebuildFg();
-        Invalidate(Rectangle.Ceiling(_cpuR)); Invalidate(Rectangle.Ceiling(_gpuR)); Invalidate(Rectangle.Ceiling(_hubR));
+        // Los arcos y números no saltan: Animate los lleva poco a poco hasta los valores nuevos.
+    }
+
+    // Valores que se ven en pantalla; persiguen a los reales en unos 0,3 s.
+    private double _vCpu = 30, _vGpu = 30, _vCu, _vGu, _vRam, _vCr, _vGr;
+    private bool Ease(double dt)
+    {
+        double f = 1 - Math.Exp(-dt / .09);
+        bool moving = false;
+        void E(ref double v, double target, double eps) { double d = target - v; if (Math.Abs(d) > eps) { v += d * f; moving = true; } else v = target; }
+        E(ref _vCpu, _sim.Cpu, .03); E(ref _vGpu, _sim.Gpu, .03);
+        E(ref _vCu, _sim.CpuUse, .1); E(ref _vGu, _sim.GpuUse, .1);
+        E(ref _vRam, _sim.Ram, .05); E(ref _vCr, _sim.CpuRpm, 2); E(ref _vGr, _sim.GpuRpm, 2);
+        return moving;
     }
 
     public void Animate(double dt)
@@ -311,6 +323,13 @@ internal sealed class HeroView : Control
         _aGpu = (_aGpu + _sim.GpuRpm / 60 * 360 * .04 * dt) % 360;
         _aHub = (_aHub + (_sim.CpuRpm + _sim.GpuRpm) / 120 * 360 * .02 * dt) % 360;
         _wave = (_wave + dt * 18) % 25;
+        if (Ease(dt))
+        {
+            // Mientras los valores se mueven, se repintan los medidores enteros; cuando llegan, solo las turbinas.
+            RebuildFg();
+            Invalidate(Rectangle.Ceiling(_cpuR)); Invalidate(Rectangle.Ceiling(_gpuR)); Invalidate(Rectangle.Ceiling(_hubR));
+            return;
+        }
         // Solo las zonas de las turbinas (el centro de cada medidor y la gota), no toda la ventana.
         Invalidate(Inner(_cpuR)); Invalidate(Inner(_gpuR)); Invalidate(Rectangle.Ceiling(new RectangleF(_hubR.X, _hubR.Y, _hubR.Width, 175 * Gfx.K)));
     }
@@ -384,14 +403,14 @@ internal sealed class HeroView : Control
         using var g = Graphics.FromImage(_fg);
         g.Clear(Color.Transparent);
         Gfx.HighQuality(g);
-        DrawGaugeData(g, _cpuR, "CPU", _sim.Cpu, _sim.CpuUse, _sim.CpuRpm, 90);
-        DrawGaugeData(g, _gpuR, "GPU", _sim.Gpu, _sim.GpuUse, _sim.GpuRpm, 85);
+        DrawGaugeData(g, _cpuR, "CPU", _vCpu, _vCu, _vCr, 90);
+        DrawGaugeData(g, _gpuR, "GPU", _vGpu, _vGu, _vGr, 85);
         using var fl = Gfx.F(Gfx.Ui, 12.7f, FontStyle.Bold); using var fv = Gfx.F(Gfx.Display, 33.3f); using var fs = Gfx.F(Gfx.Ui, 12.7f);
         var hs = g.Save();
         g.TranslateTransform(_hubR.X, _hubR.Y); g.ScaleTransform(Gfx.K, Gfx.K);
         Gfx.Center(g, "RAM", fl, Gfx.Muted, 85, 176);
-        Gfx.Center(g, $"{Math.Round(_sim.Ram)} %", fv, Gfx.Text, 85, 194);
-        Gfx.Center(g, $"{_sim.Ram / 100 * 16:F1} de 16 GB", fs, Gfx.Muted, 85, 232);
+        Gfx.Center(g, $"{Math.Round(_vRam)} %", fv, Gfx.Text, 85, 194);
+        Gfx.Center(g, $"{_vRam / 100 * 16:F1} de 16 GB", fs, Gfx.Muted, 85, 232);
         g.Restore(hs);
     }
 
@@ -467,7 +486,7 @@ internal sealed class HeroView : Control
         g.TranslateTransform(_hubR.X, _hubR.Y); g.ScaleTransform(_hubR.Width / 128f, _hubR.Width / 128f); g.TranslateTransform(14, 10);
         using (var inside = new SolidBrush(Gfx.C(0x11161B))) g.FillPath(inside, Gfx.Drop);
         // Refrigerante: ola que se mueve, recortada a la gota, a la altura de la RAM
-        float level = (float)(94 - _sim.Ram / 100 * 89);
+        float level = (float)(94 - _vRam / 100 * 89);
         var clip = g.Clip; g.SetClip(Gfx.Drop, CombineMode.Intersect);
         for (int layer = 0; layer < 2; layer++)
         {
