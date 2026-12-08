@@ -35,20 +35,23 @@ Es lo que lo separa de NitroSense (naranja fijo, fondo fotográfico, marcos bise
 
 Las dos fuentes son libres (SIL Open Font License) y se pueden incluir en la app.
 
-## Cómo llevarlo a la app (por decidir con JP)
+## Cómo está hecho en la app (decidido 2026-12-08)
 
-WinForms dibuja con GDI+, que no está acelerado por GPU: animaciones a 60 fps, degradados y antialiasing fino cuestan CPU y se ven peor. Para este diseño la opción natural es **WPF** (mismo C# y .NET 8, gráficos vectoriales acelerados, animaciones integradas). El núcleo de hardware (`Hardware/`, `Platform/`) no cambia; solo se sustituye `MainForm`.
+**WinForms dibujado a mano con GDI+**, como G-Helper (WPF descartado por RAM: ver resultados abajo). Código en `src/Coolant/UI/` y `MainForm.cs`:
 
-Reglas para que no rompa los objetivos de la visión (menos de 50 MB, nada de tirones):
+- `UI/Theme.cs` (`Gfx`): colores, gradiente térmico, fuentes Unbounded/Manrope (en `Assets/fonts/`, se copian junto al .exe en `fonts\`, se cargan la primera vez que se pinta), la gota y la turbina como `GraphicsPath`.
+- `UI/HomeHero.cs`: medidores gemelos y gota. Fondo en un mapa de bits fijo, datos en otro que solo se rehace mientras los valores se deslizan (~0,3 s tras cada lectura), y cada fotograma (30 fps) solo se repintan las zonas de las turbinas.
+- `UI/DrawnPanel.cs`: panel pintado con zonas clicables/arrastrables (los botones píldora y el deslizador son dibujo, no controles).
+- `MainForm.cs`: pestañas Inicio y Ventiladores (Modos y Batería se añadirán cuando tengan contenido propio; hoy perfil y batería están en Inicio), panel de supervisión con gráficas de 2 min, y la RAM y arranque de Coolant abajo.
+- `Platform/SystemStats.cs`: uso de CPU (`GetSystemTimes`), RAM (`GlobalMemoryStatusEx`) y uso 3D de la GPU NVIDIA (contadores "GPU Engine" de Windows; la GPU se identifica una vez por DXGI, sin crear dispositivos). Solo con la ventana abierta, la GPU fuera del hilo de la interfaz.
 
-- La ventana se **destruye al cerrarla** a la bandeja, no se oculta; así la RAM vuelve a la de ahora con la ventana cerrada.
-- Con la ventana cerrada o minimizada, **ninguna animación corre**.
-- El uso de CPU, el de GPU y la RAM **no salen del firmware de Acer**, sino de Windows (contadores de rendimiento, `GlobalMemoryStatusEx`), así que no cargan el controlador embebido. El uso de GPU por contadores de Windows ("GPU Engine") puede ser caro de leer: hay que medirlo, y si pesa, usar NVML de NVIDIA.
-- La interfaz **no añade consultas WMI**: pinta lo que ya lee `ReadFull`/`ReadLight`. Las turbinas giran con las RPM de la última lectura, interpoladas.
-- Medir RAM y arranque con la ventana WPF antes de darla por buena (hoy: 13 MB privados, 1,1 s). Para eso está el **banco de pruebas** `tools/banco-ui/` (`medir.ps1`): la pantalla de Inicio en WPF con datos simulados frente a una ventana WinForms como la actual, sin tocar el hardware. Mide arranque, RAM y CPU con la ventana abierta, y RAM con la ventana cerrada.
-- Ojo: al cerrar la ventana, la memoria de la ventana se libera, pero las librerías de WPF ya cargadas se quedan hasta salir de Coolant. Con la ventana cerrada no vuelve del todo a lo de ahora; el banco lo mide.
-- WPF no funciona con `InvariantGlobalization` (lo usa Coolant hoy): pasar a WPF obliga a quitarlo, y eso también cuesta algo de RAM. El banco lo quita en los dos modos para comparar igual.
-- Plan B si WPF sale caro: seguir en WinForms y dibujar los medidores con SkiaSharp (acelerado por GPU).
+Reglas que se cumplen:
+
+- La interfaz **no añade consultas WMI**: pinta lo que ya lee `ReadAll`/`ReadLight`.
+- Ventana oculta o minimizada: **ninguna animación**, se sueltan los mapas de bits y los contadores de la GPU. (La ventana se oculta, no se destruye: TrayContext la usa para avisos; el banco mostró que con los mapas de bits fuera queda ~1-3 MB por encima de la ventana vieja.)
+- Escalado por DPI: todo se dibuja en píxeles lógicos y se escala con la transformación.
+
+Pendiente de comprobar en el portátil: que el uso de GPU coincida con el Administrador de tareas, el coste real de leer los contadores de GPU, y que DXGI no despierte la GPU NVIDIA (icono "Actividad de GPU" del panel de NVIDIA). Si algo de esto falla, plan B para la GPU: NVML. Sin teclado todavía (los botones dibujados no reciben foco).
 
 ## Resultados del banco (2026-12-08, portátil de JP)
 

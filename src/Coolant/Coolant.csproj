@@ -15,10 +15,17 @@
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Platform/SystemStats.cs llama a DXGI con punteros a función para saber cuál es la GPU NVIDIA -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\coolant.ico" LogicalName="Coolant.Assets.coolant.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fuentes de la interfaz (SIL Open Font License), junto al .exe en fonts\ -->
+    <None Update="Assets\fonts\*.ttf;Assets\fonts\*.txt" Link="fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

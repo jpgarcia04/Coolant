@@ -59,7 +59,7 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Tick += (_, _) => Refresh();
 
         bool? limit = ReadBatteryLimit();
-        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null, _curveSets.Select(c => c.Name)) { Icon = AppIcon.Large };
+        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null, _curveSets) { Icon = AppIcon.Large };
         _form.CurveRequested += OnCurveRequested;
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
