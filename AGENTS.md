@@ -45,6 +45,7 @@ C# / .NET en Windows, inspirándose en la arquitectura de G-Helper. Licencia pen
 - `docs/vision.md`: por qué, objetivos, funciones y plan.
 - `docs/viabilidad.md`: interfaz WMI de Acer y qué funciona en el ANV15-51, con fuentes.
 - `docs/estado.md`: estado vivo del proyecto.
+- `docs/curvas.md`: de dónde salen los valores de las curvas de ventilador y cómo medirlos.
 - `docs/propuestas/`: análisis de funciones propuestas antes de implementarlas.
 - `scripts/probe/`: scripts PowerShell de solo lectura para sondear y medir.
 - `scripts/escritura/`: scripts que escriben (cada uno con su reversión).
