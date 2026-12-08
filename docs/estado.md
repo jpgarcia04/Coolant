@@ -89,7 +89,7 @@ dotnet run -c Release
   - Coste: ninguna consulta nueva al firmware. Usa el uso de CPU de Windows (`CpuLoad`, ya medido para el detector de EC), la temperatura de GPU que ya se lee, la batería de Windows y el recorrido de procesos que ya se hacía para NitroSense. Aplicar es la misma escritura que los botones.
   - Reglas: `%LOCALAPPDATA%\Coolant\perfiles-por-app.json`, se abre con "Editar reglas de perfil por app…" en el menú del icono y se recarga sola. Formato y plantilla, en el propio archivo.
   - Lógica probada con 27 casos en el entorno de Claude (`dotnet run --project tests\ProfileAdvisor.Tests`). La app compila sin avisos. **Sin probar en Windows.** Los umbrales (15 %, 55 °C, 20 %/h) son de partida: ajustarlos con uso real.
-- 2026-12-08: turbinas y gota del Inicio a ~60 fps (temporizador de 33 a 15 ms, como la animación de arranque). Pedido por JP. Falta medir en el portátil el uso de CPU de Coolant con la ventana abierta (antes ~1,2 %).
+- 2026-12-08: turbinas y gota del Inicio a ~60 fps (temporizador de 33 a 15 ms, como la animación de arranque). Pedido por JP. Medido por JP: ~2-2,5 % de CPU con la ventana abierta en Inicio (picos de 3-4 % un par de segundos), el doble que a 30 fps (~1,2 %), como se esperaba. Con la ventana cerrada o en Ventiladores no anima nada. JP lo da por bueno.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
