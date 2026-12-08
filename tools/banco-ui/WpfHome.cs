@@ -17,13 +17,19 @@ namespace BancoUi;
 /// </summary>
 internal static class WpfHome
 {
-    public static void Run(bool systemFonts)
+    public static void Run(string[] args)
     {
-        FontChoice.System = systemFonts; // antes de tocar Theme: su constructor estático lo lee
-        var metrics = new Metrics(systemFonts ? "wpf-segoe" : "wpf");
+        bool Has(string a) => Array.IndexOf(args, a) >= 0;
+        string mode = Has("--wpf-segoe") ? "wpf-segoe" : Has("--wpf-vacia") ? "wpf-vacia" : Has("--wpf-sw") ? "wpf-sw" : "wpf";
+        FontChoice.System = mode == "wpf-segoe"; // antes de tocar Theme: su constructor estático lo lee
+        if (mode == "wpf-sw") System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        var metrics = new Metrics(mode);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        HomeWindow win = new();
+        Window win = mode == "wpf-vacia"
+            ? new Window { Title = "Banco de pruebas: WPF vacía", Width = 600, Height = 400, Content = new TextBlock { Text = "Ventana WPF vacía", FontSize = 24, Margin = new Thickness(24) } }
+            : new HomeWindow();
         metrics.Built();
+        win.Loaded += (_, _) => metrics.LaidOut();
         win.ContentRendered += (_, _) =>
         {
             metrics.FirstFrame();

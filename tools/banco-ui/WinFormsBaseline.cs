@@ -44,6 +44,7 @@ internal static class WinFormsBaseline
         grid.Controls.Add(batt); grid.SetColumnSpan(batt, 2);
         form.Controls.Add(grid);
         metrics.Built();
+        form.Load += (_, _) => metrics.LaidOut();
 
         void Paint()
         {

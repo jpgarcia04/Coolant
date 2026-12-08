@@ -8,6 +8,8 @@ namespace BancoUi;
 
 // Uso: BancoUi.exe --wpf | --wpf-segoe | --winforms  [--auto]
 // --wpf-segoe: igual que --wpf pero con Segoe UI en vez de Unbounded/Manrope (para aislar el coste de las fuentes).
+// --wpf-vacia: una ventana WPF con un solo texto (¿el retraso es de WPF en este equipo o de nuestra pantalla?).
+// --wpf-sw:    la pantalla completa pintada por software, sin GPU (¿el retraso es de la GPU o su controlador?).
 // Abre la ventana, mide y a los 20 s escribe una línea en %LOCALAPPDATA%\Coolant\banco-ui.txt y sale.
 // Con --auto no muestra el resumen al final (lo usa medir.ps1).
 internal static class Program
@@ -27,20 +29,20 @@ internal static class Program
             File.AppendAllText(Path.Combine(dir, "banco-ui-error.txt"), $"{DateTime.Now:s} {string.Join(" ", args)}\n{e.ExceptionObject}\n\n");
         };
         if (Array.IndexOf(args, "--winforms") >= 0) RunWinForms();
-        else RunWpf(systemFonts: Array.IndexOf(args, "--wpf-segoe") >= 0);
+        else RunWpf(args);
         return 0;
     }
 
     // Métodos separados para que el modo WinForms no cargue WPF y al revés.
     [MethodImpl(MethodImplOptions.NoInlining)] private static void RunWinForms() => WinFormsBaseline.Run();
-    [MethodImpl(MethodImplOptions.NoInlining)] private static void RunWpf(bool systemFonts) => WpfHome.Run(systemFonts);
+    [MethodImpl(MethodImplOptions.NoInlining)] private static void RunWpf(string[] args) => WpfHome.Run(args);
 }
 
 /// <summary>Calendario común: primer fotograma → 5 s → 15 s (cierra la ventana) → 20 s (mide, guarda y sale).</summary>
 internal sealed class Metrics
 {
     private readonly string _mode;
-    private double _procMs, _mainMs, _cpuPct, _builtMs;
+    private double _procMs, _mainMs, _cpuPct, _builtMs, _loadedMs;
     private long _priv5, _ws5, _priv15, _ws15, _privClosed, _wsClosed;
     private TimeSpan _cpu5;
     private DateTime _wall5;
@@ -49,6 +51,8 @@ internal sealed class Metrics
 
     /// <summary>Marca cuándo terminó de construirse la ventana (antes de mostrarla).</summary>
     public void Built() => _builtMs = Program.SinceMain.Elapsed.TotalMilliseconds;
+    /// <summary>Marca cuándo terminó la maquetación (Loaded), antes del primer pintado.</summary>
+    public void LaidOut() => _loadedMs = Program.SinceMain.Elapsed.TotalMilliseconds;
 
     public void FirstFrame()
     {
@@ -91,8 +95,8 @@ internal sealed class Metrics
         Directory.CreateDirectory(dir);
         string file = Path.Combine(dir, "banco-ui.txt");
         string header = File.Exists(file) ? "" :
-            "fecha;modo;ventana_creada_ms;arranque_proceso_ms;arranque_main_ms;privada_abierta_mb;ws_abierta_mb;privada_15s_mb;ws_15s_mb;cpu_abierta_pct;privada_cerrada_mb;ws_cerrada_mb\n";
-        string line = string.Join(";", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), _mode, _builtMs.ToString("F0", CultureInfo.InvariantCulture),
+            "fecha;modo;ventana_creada_ms;maquetada_ms;arranque_proceso_ms;arranque_main_ms;privada_abierta_mb;ws_abierta_mb;privada_15s_mb;ws_15s_mb;cpu_abierta_pct;privada_cerrada_mb;ws_cerrada_mb\n";
+        string line = string.Join(";", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), _mode, _builtMs.ToString("F0", CultureInfo.InvariantCulture), _loadedMs.ToString("F0", CultureInfo.InvariantCulture),
             _procMs.ToString("F0", CultureInfo.InvariantCulture), _mainMs.ToString("F0", CultureInfo.InvariantCulture),
             Mb(_priv5), Mb(_ws5), Mb(_priv15), Mb(_ws15), N(_cpuPct), Mb(_privClosed), Mb(_wsClosed));
         File.AppendAllText(file, header + line + "\n");
