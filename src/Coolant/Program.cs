@@ -6,7 +6,7 @@ namespace Coolant;
 
 internal static class Program
 {
-    private static readonly TimeSpan AutostartDelay = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan AutostartDelay = TimeSpan.FromMinutes(3);
 
     [STAThread]
     private static void Main(string[] args)
