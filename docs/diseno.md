@@ -15,7 +15,7 @@ Es lo que lo separa de NitroSense (naranja fijo, fondo fotográfico, marcos bise
 - **Logo**: gota de refrigerante con una turbina de cinco álabes dentro. Se usa en la barra de título, en Ajustes y en la tecla NitroSense.
 - **Animación de arranque** (unos 3 s): el anillo térmico se dibuja, aparece el contorno de la gota, la turbina arranca a tope y se frena como un ventilador real, el refrigerante llena la gota, se escribe "coolant" y el logo vuela a la barra de título. Configurable: siempre, solo al iniciar Windows o nunca. Desactivada si Windows tiene reducidas las animaciones.
 - **Momento Nitro**: al pasar a Rendimiento, una onda sale del núcleo y la turbina del título da un giro.
-- **Inicio**: el "núcleo", un medidor circular con la CPU en el anillo exterior y la GPU en el interior, marcas en los límites de protección (90 °C y 85 °C), la temperatura grande en el centro y una turbina que gira según las RPM reales. Al lado: perfil, ventiladores, batería y protección.
+- **Inicio** (v2, tras el primer comentario de JP): **CPU y GPU con el mismo protagonismo**, dos medidores gemelos. En cada uno: anillo exterior = temperatura (con su límite de protección, 90 °C la CPU y 85 °C la GPU), anillo interior = **porcentaje de uso**, la temperatura grande en el centro, las RPM de su ventilador abajo y una turbina detrás que gira según esas RPM. En medio, **la gota de Coolant** con su turbina, que se llena según el **porcentaje de RAM** usada (con los GB debajo). Debajo, cuatro módulos: perfil, ventiladores, batería y protección.
 - **Ventiladores**: dos turbinas que giran a velocidad proporcional a sus RPM, modo Automático / Manual / Curva, y **editor de curvas arrastrable** (CPU y GPU por separado, con los preajustes reales de `FanCurve.cs`, la zona de vuelta a automático marcada y el punto de trabajo en vivo).
 - **Modos**: los cuatro perfiles del firmware con iconos propios (un medidor con la aguja más o menos a la derecha), el modo juego como "Próximamente" y la tecla NitroSense.
 - **Batería**: 80/100 con el atajo, una batería grande con la marca del límite y un hueco para la salud de la batería (datos de Windows, aún por leer).
@@ -43,5 +43,6 @@ Reglas para que no rompa los objetivos de la visión (menos de 50 MB, nada de ti
 
 - La ventana se **destruye al cerrarla** a la bandeja, no se oculta; así la RAM vuelve a la de ahora con la ventana cerrada.
 - Con la ventana cerrada o minimizada, **ninguna animación corre**.
+- El uso de CPU, el de GPU y la RAM **no salen del firmware de Acer**, sino de Windows (contadores de rendimiento, `GlobalMemoryStatusEx`), así que no cargan el controlador embebido. El uso de GPU por contadores de Windows ("GPU Engine") puede ser caro de leer: hay que medirlo, y si pesa, usar NVML de NVIDIA.
 - La interfaz **no añade consultas WMI**: pinta lo que ya lee `ReadFull`/`ReadLight`. Las turbinas giran con las RPM de la última lectura, interpoladas.
 - Medir RAM y arranque con la ventana WPF antes de darla por buena (hoy: 13 MB privados, 1,1 s).

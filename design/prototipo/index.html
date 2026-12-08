@@ -68,48 +68,59 @@ h2{font-size:15px;font-weight:700;margin:0}
 .seg button[aria-pressed="true"]::after{content:"";display:block;height:2px;margin:5px auto -3px;width:14px;border-radius:2px;background:var(--heat)}
 
 /* INICIO */
-.home{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px;height:100%;min-height:600px}
-.core-wrap{position:relative;display:grid;place-items:center;min-height:540px}
-.isotherms{position:absolute;inset:-80px;width:calc(100% + 160px);height:calc(100% + 160px);pointer-events:none;animation:drift 220s linear infinite}
+.home{display:flex;flex-direction:column;gap:14px;min-height:100%}
+.hero{position:relative;flex:1;display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,28px);min-height:340px}
+.isotherms{position:absolute;left:50%;top:50%;width:1300px;height:1300px;margin:-650px 0 0 -650px;pointer-events:none;animation:drift 220s linear infinite}
 .isotherms path{fill:none;stroke:var(--heat);transition:stroke .8s}
 @keyframes drift{to{transform:rotate(360deg)}}
-.core{position:relative;width:min(100%,520px,calc(100vh - 250px));min-width:360px;aspect-ratio:1}
-.core svg{width:100%;height:100%;overflow:visible}
-.core .track{fill:none;stroke:#1A1F25}
-.core .arc{fill:none;stroke-linecap:round;transition:stroke-dashoffset .9s cubic-bezier(.3,.7,.2,1)}
-.core .scale{font-family:var(--display);font-size:12px;fill:var(--dim)}
-.core .limit{fill:var(--muted)}
-.core .big{font-family:var(--display);font-weight:400;font-size:112px;fill:var(--text);letter-spacing:-4px}
-.core .unit{font-family:var(--display);font-weight:300;font-size:26px;fill:var(--muted)}
-.core .lbl{font-family:Manrope;font-weight:700;font-size:15px;fill:var(--muted);letter-spacing:.04em}
-.core .gpu-line{font-family:Manrope;font-weight:600;font-size:17px;fill:var(--muted)}
-.core .gpu-line tspan.v{font-family:var(--display);fill:var(--text);font-weight:400}
-.core .rpm{font-family:var(--display);font-size:15px;fill:var(--text)}
-.core .rpm-l{font-family:Manrope;font-size:12px;font-weight:600;fill:var(--dim)}
-.pulse{fill:none;stroke:var(--heat);stroke-width:2;opacity:0;transform-origin:260px 260px}
+.gauge{position:relative;flex:none;width:min(410px,calc(100vh - 430px),calc((100% - 196px) / 2));min-width:270px;aspect-ratio:1}
+.gauge svg{width:100%;height:100%;overflow:visible;display:block}
+.gauge .track{fill:none;stroke:#1A1F25}
+.gauge .arc{fill:none;stroke-linecap:round;transition:stroke-dashoffset .9s cubic-bezier(.3,.7,.2,1)}
+.gauge .scale{font-family:var(--display);font-size:13px;fill:var(--dim)}
+.gauge .lbl{font-family:var(--display);font-weight:500;font-size:19px;fill:var(--text);letter-spacing:.08em}
+.gauge .big{font-family:var(--display);font-weight:400;font-size:96px;fill:var(--text);letter-spacing:-4px}
+.gauge .unit{font-family:var(--display);font-weight:300;font-size:24px;fill:var(--muted)}
+.gauge .use{font-family:Manrope;font-weight:600;font-size:17px;fill:var(--muted)}
+.gauge .use tspan.v{font-family:var(--display);font-weight:400;fill:var(--text)}
+.gauge .rpm{font-family:var(--display);font-size:20px;fill:var(--text)}
+.gauge .rpm-l{font-family:Manrope;font-size:12.5px;font-weight:600;fill:var(--dim)}
+.pulse{fill:none;stroke:var(--heat);stroke-width:2;opacity:0;transform-origin:200px 200px}
 .pulse.go{animation:pulse 1.1s cubic-bezier(.2,.7,.2,1)}
 @keyframes pulse{0%{opacity:.9;transform:scale(.55)}100%{opacity:0;transform:scale(1.18)}}
-.legend{position:absolute;left:0;bottom:4px;display:flex;gap:18px;color:var(--muted);font-size:12.5px;font-weight:600}
+.hub{position:relative;flex:none;width:164px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;z-index:1}
+.hub svg{width:170px;height:170px;overflow:visible}
+.hub .lbl{color:var(--muted);font-weight:700;font-size:12.5px;letter-spacing:.06em;margin-top:6px}
+.hub .v{font-size:34px;line-height:1.05}
+.hub small{color:var(--muted);font-weight:600;font-size:12.5px}
+.liquid-g{transition:transform 1.2s cubic-bezier(.3,.7,.2,1)}
+.legend{display:flex;justify-content:center;gap:22px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;font-weight:600}
 .legend i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
-.home-side{display:flex;flex-direction:column;gap:16px;min-width:0}
-.profiles-mini{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.pm{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px 10px;border-radius:8px;border:1px solid var(--line);background:#12161B;color:var(--muted);font-size:11.5px;font-weight:650;cursor:pointer;transition:border-color .25s,color .25s,background .25s;white-space:nowrap}
-.pm svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.modules{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));gap:14px}
+.modules .panel{padding:16px 18px}
+.modules .panel-head{margin-bottom:12px}
+.profiles-mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.pm{display:flex;align-items:center;gap:6px;padding:8px 8px;border-radius:8px;border:1px solid var(--line);background:#12161B;color:var(--muted);font-size:12px;font-weight:650;cursor:pointer;transition:border-color .25s,color .25s,background .25s;white-space:nowrap;min-width:0}
+.pm svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
 .pm:hover{color:var(--text);border-color:var(--line2)}
-.pm[aria-pressed="true"]{color:var(--text);border-color:var(--heat);background:linear-gradient(180deg,var(--heat-soft),transparent)}
+.pm[aria-pressed="true"]{color:var(--text);border-color:var(--heat);background:linear-gradient(90deg,var(--heat-soft),transparent)}
 .pm[aria-pressed="true"] svg{stroke:var(--heat)}
-.fan-mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.fm{display:flex;align-items:center;gap:12px}
-.fm svg{width:46px;height:46px;flex:none}
-.fm .v{font-size:20px}
-.fm small{display:block;color:var(--muted);font-weight:600;font-size:12px}
-.meta-row{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+.mod-big{font-family:var(--display);font-size:16px;line-height:1.2;margin:4px 0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg.sm{display:flex}.seg.sm button{flex:1;padding:7px 4px;font-size:12px}
+.seg.sm button[aria-pressed="true"]::after{display:none}
+.meta-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 .meta-row b{color:var(--text);font-weight:650}
 .batt-mini{display:flex;align-items:center;gap:14px}
 .batt-bar{position:relative;flex:1;height:14px;border-radius:4px;background:#0C0F12;border:1px solid var(--line2);overflow:visible}
 .batt-bar .fill{position:absolute;inset:2px auto 2px 2px;border-radius:2px;background:var(--frost);transition:width .8s}
 .batt-bar .cap{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--text);border-radius:1px;transition:left .6s}
-.toggle80{display:flex;gap:6px;margin-top:14px}
+.batt-mini{display:flex;align-items:center;gap:14px}
+.batt-bar{position:relative;flex:1;height:14px;border-radius:4px;background:#0C0F12;border:1px solid var(--line2);overflow:visible}
+.batt-bar .fill{position:absolute;inset:2px auto 2px 2px;border-radius:2px;background:var(--frost);transition:width .8s}
+.batt-bar .cap{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--text);border-radius:1px;transition:left .6s}
+.toggle80{display:flex;gap:6px;margin-top:12px}
+.toggle80 button{padding:7px 4px;font-size:12px}
+.toggle80 button[aria-pressed="true"]::after{display:none}
 
 /* VENTILADORES */
 .fans{display:grid;grid-template-columns:270px minmax(0,1fr);gap:20px;align-items:start}
@@ -272,13 +283,14 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
   .win{grid-template-columns:minmax(0,1fr);height:auto;min-height:0}
   .rail{border-left:0;border-top:1px solid var(--line)}
   .stage{height:820px}
-  .home{grid-template-columns:minmax(0,1fr)}
+  .modules{grid-template-columns:repeat(2,minmax(0,1fr))}
   .modes{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:760px){
   .titlebar{gap:10px;overflow-x:auto}.state-pill{display:none}
   .fans,.battery,.settings,.modes-row2{grid-template-columns:minmax(0,1fr)}
   .stage{height:1100px}
+  .hero{flex-wrap:wrap}.gauge{width:min(100%,360px)}.modules{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
@@ -307,7 +319,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
     <linearGradient id="gSplash" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#4FD8EB"/><stop offset=".55" stop-color="#FFB547"/><stop offset="1" stop-color="#FF5A36"/>
     </linearGradient>
-    <linearGradient id="gHeat" gradientUnits="userSpaceOnUse" x1="40" y1="0" x2="480" y2="0">
+    <linearGradient id="gHeat" gradientUnits="userSpaceOnUse" x1="30" y1="0" x2="370" y2="0">
       <stop offset="0" stop-color="#4FD8EB"/><stop offset=".5" stop-color="#FFB547"/><stop offset="1" stop-color="#FF5A36"/>
     </linearGradient>
     <radialGradient id="gCoreGlow"><stop offset="0" stop-color="var(--heat)" stop-opacity=".16"/><stop offset="1" stop-color="var(--heat)" stop-opacity="0"/></radialGradient>
@@ -343,58 +355,56 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
     <!-- INICIO -->
     <section class="section on" id="s-inicio" aria-label="Inicio">
       <div class="home">
-        <div class="core-wrap">
-          <svg class="isotherms" id="iso" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
-          <div class="core">
-            <svg viewBox="0 0 520 520" role="img" aria-label="Temperaturas de CPU y GPU" id="coreSvg">
-              <circle cx="260" cy="260" r="170" fill="url(#gCoreGlow)"/>
-              <g id="ticks"></g>
-              <path class="track" id="cpuTrack" stroke-width="16"/>
-              <path class="arc" id="cpuArc" stroke="url(#gHeat)" stroke-width="16"/>
-              <path class="track" id="gpuTrack" stroke-width="8"/>
-              <path class="arc" id="gpuArc" stroke="url(#gHeat)" stroke-width="8" opacity=".75"/>
-              <g id="limits"></g>
-              <g id="scaleNums"></g>
-              <g id="coreTurbine" style="transform-origin:260px 260px;color:var(--heat);opacity:.09;transition:color .8s"><use href="#turbine" x="150" y="150" width="220" height="220"/></g>
-              <circle class="pulse" id="pulse" cx="260" cy="260" r="200"/>
-              <text class="lbl" x="260" y="186" text-anchor="middle">CPU</text>
-              <text x="260" y="292" text-anchor="middle"><tspan class="big" id="cpuBig">58</tspan><tspan class="unit" dx="6" dy="-56">°C</tspan></text>
-              <text class="gpu-line" x="260" y="336" text-anchor="middle">GPU <tspan class="v" id="gpuBig">47</tspan> °C</text>
-              <text class="rpm" x="260" y="452" text-anchor="middle" id="coreRpm">3300 · 2600</text>
-              <text class="rpm-l" x="260" y="472" text-anchor="middle">rpm CPU · GPU</text>
+        <div class="hero">
+          <svg class="isotherms" id="iso" viewBox="0 0 1000 1000" aria-hidden="true"></svg>
+          <div class="gauge" id="g-cpu"></div>
+          <div class="hub">
+            <svg viewBox="-14 -10 128 128" role="img" aria-label="Memoria RAM en uso" id="hubSvg">
+              <circle cx="50" cy="54" r="57" fill="none" stroke="url(#gSplash)" stroke-width="1.6" opacity=".45"/>
+              <circle cx="50" cy="54" r="57" fill="none" stroke="#0F1216" stroke-width="3" stroke-dasharray="1 8" opacity=".9"/>
+              <g clip-path="url(#dropClip)">
+                <rect x="0" y="0" width="100" height="100" fill="#11161B"/>
+                <g class="liquid-g" id="liquid" style="transform:translateY(40px)">
+                  <path d="M-100 0 Q-87.5 -5 -75 0 T-50 0 T-25 0 T0 0 T25 0 T50 0 T75 0 T100 0 T125 0 T150 0 V120 H-100Z" fill="#4FD8EB" opacity=".18"><animateTransform attributeName="transform" type="translate" from="0 0" to="50 0" dur="3.2s" repeatCount="indefinite"/></path>
+                  <path d="M-100 2 Q-87.5 -3 -75 2 T-50 2 T-25 2 T0 2 T25 2 T50 2 T75 2 T100 2 T125 2 T150 2 V120 H-100Z" fill="#4FD8EB" opacity=".22"><animateTransform attributeName="transform" type="translate" from="0 0" to="-50 0" dur="2.3s" repeatCount="indefinite"/></path>
+                </g>
+              </g>
+              <use href="#dropPath" fill="none" stroke="var(--heat)" stroke-width="3.4" stroke-linejoin="round" style="transition:stroke .6s"/>
+              <g class="spin" data-fan="core" style="transform-origin:50px 62px"><use href="#turbine" x="29" y="41" width="42" height="42" style="color:var(--text)"/></g>
             </svg>
+            <span class="lbl">RAM</span>
+            <span class="num v" id="hubRam">63 %</span>
+            <small id="hubGb">10,1 de 16 GB</small>
           </div>
-          <div class="legend"><span><i style="background:linear-gradient(90deg,#4FD8EB,#FFB547,#FF5A36)"></i>Anillo exterior: CPU</span><span><i style="background:linear-gradient(90deg,#4FD8EB,#FFB547,#FF5A36);height:2px"></i>Interior: GPU</span><span>Marcas: límite de protección</span></div>
+          <div class="gauge" id="g-gpu"></div>
         </div>
+        <div class="legend"><span><i style="background:linear-gradient(90deg,#4FD8EB,#FFB547,#FF5A36)"></i>Anillo exterior: temperatura</span><span><i style="background:#E9EDF1;height:3px"></i>Interior: uso</span><span><i style="background:#E9EDF1;width:3px;height:12px"></i>Límite de protección</span><span>La gota se llena con la RAM</span></div>
 
-        <div class="home-side">
+        <div class="modules">
           <div class="panel">
             <div class="panel-head"><h2>Perfil</h2><button class="link" data-go="modos">Ver modos</button></div>
             <div class="profiles-mini" id="profMini"></div>
           </div>
           <div class="panel">
             <div class="panel-head"><h2>Ventiladores</h2><button class="link" data-go="ventiladores">Ajustar</button></div>
-            <div class="fan-mini">
-              <div class="fm"><svg viewBox="0 0 100 100" aria-hidden="true"><g class="spin" data-fan="cpu" style="transform-origin:50px 50px;color:var(--text)"><use href="#turbine" x="4" y="4" width="92" height="92"/></g></svg><div><small>CPU</small><span class="num v" id="mCpuRpm">0</span></div></div>
-              <div class="fm"><svg viewBox="0 0 100 100" aria-hidden="true"><g class="spin" data-fan="gpu" style="transform-origin:50px 50px;color:var(--text)"><use href="#turbine" x="4" y="4" width="92" height="92"/></g></svg><div><small>GPU</small><span class="num v" id="mGpuRpm">0</span></div></div>
-            </div>
-            <div class="meta-row"><span>Modo</span><b id="mFanMode">Curva · Equilibrada</b></div>
+            <div class="mod-big" id="mFanMode">Curva · Equilibrada</div>
+            <div class="seg sm" role="group" aria-label="Modo de los ventiladores"><button data-fanmode="auto">Auto</button><button data-fanmode="manual">Manual</button><button data-fanmode="curve">Curva</button></div>
           </div>
           <div class="panel">
             <div class="panel-head"><h2>Batería</h2><button class="link" data-go="bateria">Detalles</button></div>
             <div class="batt-mini">
-              <span class="num" style="font-size:22px" id="mBatt">78 %</span>
+              <span class="num" style="font-size:20px" id="mBatt">78 %</span>
               <div class="batt-bar"><span class="fill" id="mBattFill"></span><span class="cap" id="mBattCap"></span></div>
             </div>
-            <div class="toggle80 seg" style="display:flex" role="group" aria-label="Carga máxima">
-              <button style="flex:1" data-batt="80" aria-pressed="true">Hasta 80 %</button>
-              <button style="flex:1" data-batt="100" aria-pressed="false">Hasta 100 %</button>
+            <div class="toggle80 seg" role="group" aria-label="Carga máxima">
+              <button style="flex:1;white-space:nowrap" data-batt="80" aria-pressed="true">Máx. 80 %</button>
+              <button style="flex:1;white-space:nowrap" data-batt="100" aria-pressed="false">Máx. 100 %</button>
             </div>
           </div>
           <div class="panel">
-            <div class="panel-head"><h2>Protección</h2><span class="live"><span class="dot"></span>Vigilante activo</span></div>
-            <div class="meta-row" style="margin-top:0;padding-top:0;border-top:0"><span>Vuelve a automático si</span><b>CPU 90 °C · GPU 85 °C</b></div>
-            <div class="meta-row"><span>Última vez que actuó</span><b id="mGuard">Nunca</b></div>
+            <div class="panel-head"><h2>Protección</h2><span class="live"><span class="dot"></span>Activa</span></div>
+            <div class="meta-row" style="margin-top:0;padding-top:0;border-top:0"><span>Límites</span><b style="white-space:nowrap">CPU 90, GPU 85 °C</b></div>
+            <div class="meta-row"><span>Última vez</span><b id="mGuard">Nunca</b></div>
           </div>
         </div>
       </div>
@@ -622,14 +632,14 @@ const PRESETS = {
   'Equilibrada': { cpu: [[50,30],[65,45],[75,60],[82,80],[87,100]], gpu: [[45,30],[58,45],[68,60],[75,80],[80,100]] },
   'Agresiva': { cpu: [[45,40],[60,55],[70,75],[78,90],[83,100]], gpu: [[40,40],[52,55],[62,75],[70,90],[76,100]] },
 };
-const LOADS = { reposo: { cpu: 45, gpu: 40, ram: 47, k: .3 }, navegando: { cpu: 58, gpu: 47, ram: 63, k: .6 }, jugando: { cpu: 81, gpu: 72, ram: 79, k: 1 } };
+const LOADS = { reposo: { cpu: 45, gpu: 40, ram: 47, cu: 6, gu: 3, k: .3 }, navegando: { cpu: 58, gpu: 47, ram: 63, cu: 24, gu: 11, k: .6 }, jugando: { cpu: 81, gpu: 72, ram: 79, cu: 63, gu: 96, k: 1 } };
 const PROFILE_DELTA = { eco: -9, quiet: -5, balanced: -2, performance: 2 };
 
 const S = {
   section: 'inicio', load: 'navegando', accent: 'thermal', profile: 'performance',
   fanMode: 'curve', curveName: 'Equilibrada', curves: JSON.parse(JSON.stringify(PRESETS)), custom: null,
   target: 'cpu', manual: 60, limit: 80, batt: 78,
-  cpu: 56, gpu: 46, ram: 60, cpuPct: 40, gpuPct: 34, cpuRpm: 3400, gpuRpm: 2800,
+  cpu: 56, gpu: 46, ram: 60, cpuUse: 20, gpuUse: 9, cpuPct: 40, gpuPct: 34, cpuRpm: 3400, gpuRpm: 2800,
   hist: { cpu: Array.from({ length: 60 }, (_, i) => 55 + 3 * Math.sin(i / 6) + Math.sin(i * 1.7)), gpu: Array.from({ length: 60 }, (_, i) => 45 + 2 * Math.sin(i / 8 + 1) + .6 * Math.sin(i * 2.3)) },
 };
 const curve = () => S.curveName === 'Personalizada' ? S.custom : S.curves[S.curveName];
@@ -654,24 +664,42 @@ function applyHeat(dt) {
   st.setProperty('--heat-glow', `rgba(${r},${g},${b},.38)`);
 }
 
-/* ---------- núcleo ---------- */
-const C = 260, A0 = 135, SWEEP = 270, TMIN = 30, TMAX = 100;
+/* ---------- medidores gemelos CPU / GPU ---------- */
+const C = 200, A0 = 135, SWEEP = 270, TMIN = 30, TMAX = 100, RT = 154, RU = 131;
 const pt = (r, a) => [C + r * Math.cos(a * Math.PI / 180), C + r * Math.sin(a * Math.PI / 180)];
 const arcD = r => { const [x0, y0] = pt(r, A0), [x1, y1] = pt(r, A0 + SWEEP); return `M${x0} ${y0}A${r} ${r} 0 1 1 ${x1} ${y1}`; };
 const angOf = t => A0 + SWEEP * (clamp(t, TMIN, TMAX) - TMIN) / (TMAX - TMIN);
-const cpuLen = 214 * Math.PI * 1.5, gpuLen = 186 * Math.PI * 1.5;
-['cpuTrack', 'cpuArc'].forEach(id => $('#' + id).setAttribute('d', arcD(214)));
-['gpuTrack', 'gpuArc'].forEach(id => $('#' + id).setAttribute('d', arcD(186)));
-$('#cpuArc').style.strokeDasharray = cpuLen; $('#gpuArc').style.strokeDasharray = gpuLen;
-const ticks = $('#ticks'), tickEls = [];
-for (let i = 0; i <= 70; i++) {
-  const t = TMIN + i, a = angOf(t), major = t % 10 === 0;
-  const [x0, y0] = pt(major ? 236 : 240, a), [x1, y1] = pt(250, a);
-  tickEls.push({ t, e: el('line', { x1: x0, y1: y0, x2: x1, y2: y1, stroke: '#262C34', 'stroke-width': major ? 2.4 : 1.6, 'stroke-linecap': 'round' }, ticks) });
+const LT = RT * Math.PI * 1.5, LU = RU * Math.PI * 1.5;
+const G = {};
+function buildGauge(id, label, limit) {
+  const svg = el('svg', { viewBox: '-28 -28 456 456', role: 'img', 'aria-label': `${label}: temperatura, uso y ventilador` }, $('#g-' + id));
+  el('circle', { cx: C, cy: C, r: 128, fill: 'url(#gCoreGlow)' }, svg);
+  const tk = el('g', {}, svg), ticks = [];
+  for (let i = 0; i <= 70; i++) {
+    const t = TMIN + i, a = angOf(t), major = t % 10 === 0;
+    const [x0, y0] = pt(major ? 171 : 175, a), [x1, y1] = pt(184, a);
+    ticks.push({ t, e: el('line', { x1: x0, y1: y0, x2: x1, y2: y1, stroke: '#262C34', 'stroke-width': major ? 2.4 : 1.5, 'stroke-linecap': 'round' }, tk) });
+  }
+  for (const t of [30, 50, 70, 90]) { const [x, y] = pt(203, angOf(t)); el('text', { x, y: y + 4, 'text-anchor': 'middle', class: 'scale' }, svg).textContent = t; }
+  el('path', { d: arcD(RT), class: 'track', 'stroke-width': 15 }, svg);
+  const tArc = el('path', { d: arcD(RT), class: 'arc', stroke: 'url(#gHeat)', 'stroke-width': 15, style: `stroke-dasharray:${LT};stroke-dashoffset:${LT}` }, svg);
+  el('path', { d: arcD(RU), class: 'track', 'stroke-width': 6 }, svg);
+  const uArc = el('path', { d: arcD(RU), class: 'arc', stroke: '#E9EDF1', 'stroke-width': 6, opacity: .85, style: `stroke-dasharray:${LU};stroke-dashoffset:${LU}` }, svg);
+  { const a = angOf(limit), [x0, y0] = pt(RT - 13, a), [x1, y1] = pt(RT + 13, a); el('line', { x1: x0, y1: y0, x2: x1, y2: y1, stroke: '#E9EDF1', 'stroke-width': 2.6, 'stroke-linecap': 'round' }, svg); }
+  const tb = el('g', { class: 'spin', 'data-fan': id, style: 'transform-origin:200px 200px;color:var(--heat);opacity:.1;transition:color .8s' }, svg);
+  el('use', { href: '#turbine', x: 92, y: 92, width: 216, height: 216 }, tb);
+  const pulse = el('circle', { class: 'pulse', cx: C, cy: C, r: 150 }, svg);
+  el('text', { class: 'lbl', x: C, y: 124, 'text-anchor': 'middle' }, svg).textContent = label;
+  const big = el('text', { x: C, y: 220, 'text-anchor': 'middle' }, svg);
+  big.innerHTML = '<tspan class="big">0</tspan><tspan class="unit" dx="5" dy="-48">°C</tspan>';
+  const use = el('text', { class: 'use', x: C, y: 262, 'text-anchor': 'middle' }, svg);
+  use.innerHTML = 'Uso <tspan class="v">0 %</tspan>';
+  const rpm = el('text', { class: 'rpm', x: C, y: 338, 'text-anchor': 'middle' }, svg);
+  el('text', { class: 'rpm-l', x: C, y: 358, 'text-anchor': 'middle' }, svg).textContent = 'rpm del ventilador';
+  G[id] = { tArc, uArc, ticks, big: big.firstChild, use: use.lastChild, rpm, pulse };
 }
-for (const t of [30, 50, 70, 90]) { const [x, y] = pt(266, angOf(t)); el('text', { x, y: y + 4, 'text-anchor': 'middle', class: 'scale' }, $('#scaleNums')).textContent = t; }
-// límites de protección: CPU 90 °C (anillo exterior), GPU 85 °C (interior)
-for (const [t, r] of [[90, 214], [85, 186]]) { const a = angOf(t), [x0, y0] = pt(r - 13, a), [x1, y1] = pt(r + 13, a); el('line', { x1: x0, y1: y0, x2: x1, y2: y1, stroke: '#E9EDF1', 'stroke-width': 2.5, 'stroke-linecap': 'round', opacity: .85 }, $('#limits')); }
+buildGauge('cpu', 'CPU', 90);
+buildGauge('gpu', 'GPU', 85);
 
 /* ---------- isotermas ---------- */
 (function iso() {
@@ -748,6 +776,8 @@ function step(dt) {
   S.cpu += (tc - S.cpu) * Math.min(1, dt * .9) + n();
   S.gpu += (tg - S.gpu) * Math.min(1, dt * .6) + n() * .5;
   S.ram += (L.ram - S.ram) * Math.min(1, dt * .5) + n() * .2;
+  S.cpuUse = clamp(S.cpuUse + (L.cu - S.cpuUse) * Math.min(1, dt * 2) + n() * 6, 1, 100);
+  S.gpuUse = clamp(S.gpuUse + (L.gu - S.gpuUse) * Math.min(1, dt * 2) + n() * 4, 0, 100);
   let pc, pg;
   if (S.fanMode === 'auto') { pc = fwPct(S.cpu, S.profile); pg = fwPct(S.gpu + 6, S.profile); }
   else if (S.fanMode === 'manual') { pc = pg = S.manual; }
@@ -765,12 +795,16 @@ function spark(svg, data, lo, hi) {
   svg.innerHTML = `<polyline points="0,30 ${pts} 120,30" fill="var(--heat-soft)" stroke="none"/><polyline points="${pts}" fill="none" stroke="var(--heat)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
 }
 function render() {
-  $('#cpuBig').textContent = Math.round(S.cpu); $('#gpuBig').textContent = Math.round(S.gpu);
-  $('#cpuArc').style.strokeDashoffset = cpuLen * (1 - (clamp(S.cpu, TMIN, TMAX) - TMIN) / (TMAX - TMIN));
-  $('#gpuArc').style.strokeDashoffset = gpuLen * (1 - (clamp(S.gpu, TMIN, TMAX) - TMIN) / (TMAX - TMIN));
-  for (const { t, e } of tickEls) { const on = t <= S.cpu; e.setAttribute('stroke', on ? `rgb(${heatRGB(t)})` : '#262C34'); e.setAttribute('opacity', on ? 1 : .9); }
-  $('#coreRpm').textContent = `${fmt(S.cpuRpm)} · ${fmt(S.gpuRpm)}`;
-  $('#mCpuRpm').textContent = fmt(S.cpuRpm); $('#mGpuRpm').textContent = fmt(S.gpuRpm);
+  for (const id of ['cpu', 'gpu']) {
+    const g = G[id], t = S[id], u = S[id + 'Use'];
+    g.tArc.style.strokeDashoffset = LT * (1 - (clamp(t, TMIN, TMAX) - TMIN) / (TMAX - TMIN));
+    g.uArc.style.strokeDashoffset = LU * (1 - u / 100);
+    for (const { t: tt, e } of g.ticks) e.setAttribute('stroke', tt <= t ? `rgb(${heatRGB(tt)})` : '#262C34');
+    g.big.textContent = Math.round(t); g.use.textContent = Math.round(u) + ' %'; g.rpm.textContent = fmt(S[id + 'Rpm']);
+  }
+  $('#liquid').style.transform = `translateY(${(94 - S.ram / 100 * 89).toFixed(1)}px)`;
+  $('#hubRam').textContent = Math.round(S.ram) + ' %';
+  $('#hubGb').textContent = `${(S.ram / 100 * 16).toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} de 16 GB`;
   $('#fCpuRpm').textContent = fmt(S.cpuRpm); $('#fGpuRpm').textContent = fmt(S.gpuRpm);
   $('#fCpuPct').textContent = Math.round(S.cpuPct) + ' %'; $('#fGpuPct').textContent = Math.round(S.gpuPct) + ' %';
   $('#fCpuDuty').style.width = S.cpuPct + '%'; $('#fGpuDuty').style.width = S.gpuPct + '%';
@@ -797,7 +831,7 @@ function renderStatic() {
   const fl = fanLabel();
   $('#pillProfile').textContent = pname(S.profile); $('#pillFan').textContent = fl;
   $('#rProfile').textContent = pname(S.profile); $('#rFan').textContent = S.fanMode === 'auto' ? 'Automático' : S.fanMode === 'manual' ? 'Manual' : 'Curva';
-  $('#mFanMode').textContent = S.fanMode === 'curve' ? `Curva · ${S.curveName}` : S.fanMode === 'manual' ? `Manual · ${S.manual} %` : 'Automático';
+  $('#mFanMode').textContent = S.fanMode === 'curve' ? `Curva ${S.curveName}` : S.fanMode === 'manual' ? `Manual · ${S.manual} %` : 'Automático';
   $('#autoProfile').textContent = pname(S.profile);
   const charging = S.batt < S.limit;
   const txt = `${S.batt} %`;
@@ -832,7 +866,7 @@ function setProfile(id) {
 function setFanMode(m) { S.fanMode = m; renderStatic(); }
 let burst = 0;
 function nitroMoment() {
-  const p = $('#pulse'); p.classList.remove('go'); void p.getBBox(); p.classList.add('go');
+  for (const id of ['cpu', 'gpu']) { const p = G[id].pulse; p.classList.remove('go'); void p.getBBox(); p.classList.add('go'); }
   burst = 1.4;
 }
 document.addEventListener('click', e => {
@@ -893,12 +927,11 @@ function frame(now) {
   // velocidad visual ∝ RPM (reducida para que no haga efecto estroboscópico)
   ang.cpu = (ang.cpu + S.cpuRpm / 60 * 360 * .04 * dt) % 360;
   ang.gpu = (ang.gpu + S.gpuRpm / 60 * 360 * .04 * dt) % 360;
-  ang.core = (ang.core + (S.cpuRpm + S.gpuRpm) / 120 * 360 * .006 * dt) % 360;
+  ang.core = (ang.core + (S.cpuRpm + S.gpuRpm) / 120 * 360 * .02 * dt) % 360;
   burst = Math.max(0, burst - dt);
   ang.tb = (ang.tb + (burst > 0 ? 1400 * burst : 0) * dt) % 360;
   if (!reduce) {
     $$('.spin').forEach(g => g.style.transform = `rotate(${ang[g.dataset.fan]}deg)`);
-    $('#coreTurbine').style.transform = `rotate(${ang.core}deg)`;
     $('#tbTurbine').style.transform = `rotate(${ang.tb}deg)`;
     if (splashT0 > 0) { const t = (now - splashT0) / 1000; ang.sp = (ang.sp + splashSpeed(t) * dt) % 360; $('#splashTurbine').style.transform = `rotate(${ang.sp}deg)`; }
   }
