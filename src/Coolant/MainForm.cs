@@ -36,7 +36,8 @@ internal sealed class MainForm : Form
     // y así caben los medidores y los módulos (monitor vertical). El aviso del EC va en una franja aparte.
     private const int RailMinWidth = 1300;
     private readonly Panel _homePage;
-    private readonly System.Windows.Forms.Timer _frames = new() { Interval = 33 };
+    // 15 ms ≈ 60 fps (como la animación de arranque, medida a 60 fps). Antes 33 ms (~30 fps); el movimiento va por tiempo (dt), no por fotograma.
+    private readonly System.Windows.Forms.Timer _frames = new() { Interval = 15 };
     private readonly System.Windows.Forms.Timer _speedDebounce = new() { Interval = 300 };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Queue<double> _cpuHist = new(), _gpuHist = new();
@@ -55,11 +56,14 @@ internal sealed class MainForm : Form
     private TimeSpan _startup;
     private string _selfText = "";
     private string? _ecWarning;
+    private (string Profile, string Reason)? _suggestion;
 
     public event Action<PerformanceProfile>? ProfileRequested;
     public event Action<bool, int>? FanRequested; // (manual, porcentaje)
     public event Action<string>? CurveRequested; // nombre de la curva
     public event Action<bool>? BatteryLimitRequested; // true = límite 80 %
+    public event Action? SuggestionApplied;   // sugerencia de perfil: aplicar (lo decide JP)
+    public event Action? SuggestionDismissed; // sugerencia de perfil: esconder un rato
 
     public bool AllowClose { get; set; }
 
@@ -145,6 +149,14 @@ internal sealed class MainForm : Form
         _ecWarning = text;
         _alert.Visible = text is not null;
         _alert.Invalidate();
+    }
+
+    /// <summary>Sugerencia de perfil discreta bajo los botones de Perfil (null la quita).</summary>
+    public void SetSuggestion((string Profile, string Reason)? suggestion)
+    {
+        if (_suggestion == suggestion) return;
+        _suggestion = suggestion;
+        InvalidateControls();
     }
 
     public void SetBatteryLimitUi(bool? limit80)
@@ -412,6 +424,27 @@ internal sealed class MainForm : Form
                         var target = p.Profile;
                         return (p.Name, _profile == p.Profile, (Action)(() => ProfileRequested?.Invoke(target)));
                     }));
+                    // Sugerencia discreta (JP la quiere "medio escondida"): una línea apagada con dos enlaces pequeños.
+                    if (_suggestion is { } sug)
+                    {
+                        using var fs2 = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
+                        using var sb = new SolidBrush(Gfx.Muted);
+                        using var ab = new SolidBrush(Color.FromArgb(200, Accent));
+                        float sy = bottom + 8;
+                        string text = FitText(g, $"Sugerencia: {sug.Profile} · {sug.Reason}", fs2, maxX - x);
+                        g.DrawString(text, fs2, sb, x, sy);
+                        sy += g.MeasureString(text, fs2).Height + 2;
+                        float lx2 = x;
+                        foreach (var (label, act) in new (string, Action)[] { ("Aplicar", () => SuggestionApplied?.Invoke()), ("Ahora no", () => SuggestionDismissed?.Invoke()) })
+                        {
+                            var sz2 = g.MeasureString(label, fs2);
+                            var hit = new RectangleF(lx2, sy, sz2.Width, sz2.Height);
+                            g.DrawString(label, fs2, label == "Aplicar" ? ab : sb, lx2, sy);
+                            panel.Hit(hit, act);
+                            lx2 += sz2.Width + 14;
+                        }
+                        bottom = sy + 22;
+                    }
                     break;
                 case 1:
                     g.DrawString(FitText(g, FanModeText, fbig, maxX - x), fbig, tb, x - 1, y - 4);

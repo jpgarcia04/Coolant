@@ -48,6 +48,13 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
     private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
+    // Sugerencias de perfil (reglas por app de JP, carga baja, batería): Coolant nunca cambia el perfil solo.
+    private readonly ProfileAdvisor _advisor = new(Environment.ProcessorCount);
+    private readonly byte _supportedProfiles;
+    private readonly ToolStripMenuItem _suggestItem = new() { Text = "Sugerencias de perfil" };
+    private DateTime _rulesStamp;
+    private double? _lastCpuLoad;
+    private ProfileSuggestion? _suggestion;
     private readonly GlobalHotkey? _batteryHotkey;
     private readonly OsdForm _osd = new();
     private readonly RegisteredWaitHandle _showWait;
@@ -66,7 +73,10 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Tick += (_, _) => Refresh();
 
         bool? limit = ReadBatteryLimit();
-        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null, _curveSets) { Icon = AppIcon.Large };
+        _supportedProfiles = wmi.GetSupportedProfiles() ?? 0;
+        _form = new MainForm(_supportedProfiles, limit is not null, _curveSets) { Icon = AppIcon.Large };
+        _form.SuggestionApplied += ApplySuggestion;
+        _form.SuggestionDismissed += DismissSuggestion;
         _form.CurveRequested += OnCurveRequested;
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
@@ -107,6 +117,10 @@ internal sealed class TrayContext : ApplicationContext
             if (_batteryHotkey.Registered) _batteryItem.ShortcutKeyDisplayString = _batteryHotkey.Description;
         }
         menu.Items.Add(new ToolStripSeparator());
+        _suggestItem.Checked = _settings.ProfileSuggestions;
+        _suggestItem.Click += (_, _) => ToggleSuggestions();
+        menu.Items.Add(_suggestItem);
+        menu.Items.Add("Editar reglas de perfil por app…", null, (_, _) => EditRules());
         _nitroKeyItem.Click += (_, _) => ToggleNitroKey();
         menu.Items.Add(_nitroKeyItem);
         _autostartItem.Click += (_, _) => ToggleAutostart();
@@ -130,6 +144,7 @@ internal sealed class TrayContext : ApplicationContext
             Visible = true,
         };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleForm(); };
+        ReloadRules(notify: _settings.ProfileSuggestions);
 
         // Si al arrancar los ventiladores están en manual (p. ej., tras un cierre forzado), lo mostramos tal cual.
         var modes = wmi.GetFanModes();
@@ -209,6 +224,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _suspended = true;
             _timer.Stop();
+            _advisor.Pause();
             if (_fans.ManualActive)
             {
                 if (_curves.Active is not null) _curves.Pause();
@@ -244,20 +260,126 @@ internal sealed class TrayContext : ApplicationContext
         FanWatchdog.Log("coolant: de vuelta tras la pausa por energía");
     }
 
-    private static bool NitroSenseWindowOpen()
+    /// <summary>
+    /// Un solo recorrido de procesos por lectura (ya se hacía para NitroSense): mira si la ventana de NitroSense está
+    /// abierta y, si no lo está y el perfil por app está activado, le pasa los procesos a las reglas. Los nombres salen
+    /// de la instantánea de Windows sin abrir los procesos; solo se abren (tiempo de CPU) los de reglas con uso mínimo.
+    /// </summary>
+    private bool ScanProcesses()
     {
-        bool open = false;
-        foreach (var p in Process.GetProcesses())
+        var all = Process.GetProcesses();
+        try
         {
-            try
+            bool open = false;
+            var byName = new Dictionary<string, List<int>>();
+            var byPid = new Dictionary<int, Process>();
+            foreach (var p in all)
             {
-                if (!open && p.ProcessName.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
-                    open = true;
+                try
+                {
+                    string name = p.ProcessName;
+                    if (!open && name.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
+                        open = true;
+                    string key = name.ToLowerInvariant();
+                    if (!byName.TryGetValue(key, out var pids)) byName[key] = pids = [];
+                    pids.Add(p.Id);
+                    byPid[p.Id] = p;
+                }
+                catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
             }
-            catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
-            finally { p.Dispose(); }
+            if (open || !_settings.ProfileSuggestions || _suspended) return open;
+
+            ReloadRules(notify: true);
+            _advisor.SampleProcesses(DateTime.Now, byName, pid =>
+            {
+                try { return byPid.TryGetValue(pid, out var proc) ? proc.TotalProcessorTime : null; }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+                { return null; } // protegido (antitrampas) o ya cerrado
+            });
+            return false;
         }
-        return open;
+        finally
+        {
+            foreach (var p in all) p.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Sugerencia de perfil tras cada lectura. Solo se muestra en la ventana (módulo Perfil), sin avisos: JP la quiere
+    /// discreta. El perfil actual solo se conoce con la ventana abierta (con ella cerrada no se lee), así que cerrada
+    /// solo se van acumulando las medidas.
+    /// </summary>
+    private void UpdateSuggestion(SensorSnapshot s)
+    {
+        if (!_settings.ProfileSuggestions) return;
+        var power = SystemInformation.PowerStatus;
+        int? battery = power.PowerLineStatus == PowerLineStatus.Offline && power.BatteryLifePercent is >= 0 and <= 1
+            ? (int)Math.Round(power.BatteryLifePercent * 100) : null;
+        var now = DateTime.Now;
+        _advisor.SampleLoad(now, _lastCpuLoad, s.GpuTemp, battery);
+        if (!_form.Visible) return;
+        var next = _advisor.Suggest(now, s.Profile);
+        if (next != _suggestion)
+        {
+            if (next is not null) FanWatchdog.Log($"coolant: sugerencia de perfil: {next.Profile} ({next.Reason})");
+            _suggestion = next;
+        }
+        _form.SetSuggestion(next is null ? null : (ProfileName(next.Profile), next.Reason));
+    }
+
+    private void ApplySuggestion()
+    {
+        if (_suggestion is not { } s) return;
+        FanWatchdog.Log($"coolant: sugerencia aplicada por JP: {s.Profile} ({s.Reason})");
+        OnProfileRequested(s.Profile); // la misma escritura que los botones; cuenta como cambio manual
+    }
+
+    private void DismissSuggestion()
+    {
+        if (_suggestion is not { } s) return;
+        _advisor.Dismiss(s, DateTime.Now);
+        _suggestion = null;
+        _form.SetSuggestion(null);
+    }
+
+    /// <summary>Lee las reglas al arrancar y cada vez que cambia el archivo (se mira la fecha, sin abrirlo).</summary>
+    private void ReloadRules(bool notify)
+    {
+        DateTime stamp;
+        try { stamp = File.Exists(AppRuleStore.FilePath) ? File.GetLastWriteTimeUtc(AppRuleStore.FilePath) : default; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        if (stamp == _rulesStamp) return;
+        bool first = _rulesStamp == default && _advisor.Rules.Count == 0;
+        _rulesStamp = stamp;
+        var (rules, error) = AppRuleStore.Load(_supportedProfiles);
+        _advisor.Rules = rules;
+        FanWatchdog.Log($"coolant: sugerencias de perfil: {rules.Count} reglas por app leídas" + (error is null ? "" : $" ({error})"));
+        if (error is not null && notify) Notify(error, ToolTipIcon.Warning);
+        else if (!first && notify) Notify($"Reglas de perfil por app actualizadas ({rules.Count}).", ToolTipIcon.Info);
+    }
+
+    private void ToggleSuggestions()
+    {
+        _settings.ProfileSuggestions = _suggestItem.Checked = !_settings.ProfileSuggestions;
+        _settings.Save();
+        _advisor.Pause();
+        _suggestion = null;
+        _form.SetSuggestion(null);
+        if (_settings.ProfileSuggestions) ReloadRules(notify: true);
+    }
+
+    private void EditRules()
+    {
+        if (AppRuleStore.EnsureExists() is string err)
+        {
+            Notify($"No se pudo crear perfiles-por-app.json: {err}", ToolTipIcon.Warning);
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{AppRuleStore.FilePath}\"") { UseShellExecute = false })?.Dispose(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            Notify($"No se pudo abrir el Bloc de notas. El archivo está en {AppRuleStore.FilePath}", ToolTipIcon.Warning);
+        }
     }
 
     private void ToggleNitroKey()
@@ -353,6 +475,12 @@ internal sealed class TrayContext : ApplicationContext
         try { ok = _wmi.SetProfile(profile); }
         catch (Exception ex) { Debug.WriteLine(ex); ok = false; }
         if (!ok) Notify($"El firmware rechazó el perfil {ProfileName(profile)}.", ToolTipIcon.Warning);
+        else
+        {
+            _advisor.ManualChange(DateTime.Now);
+            _suggestion = null;
+            _form.SetSuggestion(null);
+        }
         Refresh();
     }
 
@@ -422,12 +550,13 @@ internal sealed class TrayContext : ApplicationContext
         // blanco con los ventiladores en manual, y se congelaba si Coolant leía a la vez (los dos usan los
         // mismos métodos del firmware).
         _heartbeat.Set(); // también en pausa por NitroSense: Coolant sigue respondiendo
-        bool nsOpen = NitroSenseWindowOpen();
+        bool nsOpen = ScanProcesses();
         if (nsOpen)
         {
             if (!_yieldingToNitroSense)
             {
                 _yieldingToNitroSense = true;
+                _advisor.Pause();
                 if (_fans.ManualActive)
                 {
                     if (_curves.Active is not null) _curves.Pause(); else _form.SetFanManualUi(false);
@@ -449,6 +578,7 @@ internal sealed class TrayContext : ApplicationContext
         // controla): menos consultas al firmware.
         try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
+
 
         bool curve = _curves.Active is not null;
         bool notified = false;
@@ -506,6 +636,7 @@ internal sealed class TrayContext : ApplicationContext
         string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
 
+        UpdateSuggestion(s);
         if (_form.Visible) _form.UpdateSensors(s);
     }
 
@@ -517,7 +648,8 @@ internal sealed class TrayContext : ApplicationContext
     private void CheckEcHang(SensorSnapshot s)
     {
         var now = DateTime.Now;
-        switch (_ecHang.Update(s, _cpuLoad.Sample(), _fans.ManualActive, now))
+        _lastCpuLoad = _cpuLoad.Sample();
+        switch (_ecHang.Update(s, _lastCpuLoad, _fans.ManualActive, now))
         {
             case EcHangDetector.Change.Suspected:
                 _curves.HoldSpeed = true;

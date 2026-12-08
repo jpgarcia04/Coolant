@@ -10,6 +10,8 @@ internal sealed class Settings
     public bool NitroKeyExtended { get; set; }
     /// <summary>Animación de la gota al abrir Coolant (no al arrancar en la bandeja con Windows).</summary>
     public bool StartupAnimation { get; set; } = true;
+    /// <summary>Sugerencias de perfil en el módulo Perfil (nunca cambian el perfil solas).</summary>
+    public bool ProfileSuggestions { get; set; } = true;
 
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "settings.json");
