@@ -171,11 +171,16 @@ internal sealed class DrawnHomeForm : Form
 
         var bar = new InfoView(DrawBar) { Dock = DockStyle.Top, Height = P(56) };
         _rail = new InfoView(DrawRail) { Dock = DockStyle.Right, Width = P(296) };
-        _modules = new InfoView(DrawModules) { Dock = DockStyle.Bottom, Height = P(190) };
+        _modules = new InfoView(DrawModules) { Dock = DockStyle.Bottom, Height = P(214) };
         _hero = new HeroView(_sim) { Dock = DockStyle.Fill };
         Controls.Add(_hero); Controls.Add(_modules); Controls.Add(_rail); Controls.Add(bar);
 
-        _data.Tick += (_, _) => { _sim.Step(); _hero.DataChanged(); _rail.Invalidate(); };
+        _data.Tick += (_, _) =>
+        {
+            _sim.Step();
+            _cpuHist.Enqueue(_sim.Cpu); _gpuHist.Enqueue(_sim.Gpu);
+            if (_cpuHist.Count > 60) { _cpuHist.Dequeue(); _gpuHist.Dequeue(); }
+            _hero.DataChanged(); _rail.Invalidate(); };
         _data.Start();
         _frames.Tick += (_, _) =>
         {
@@ -218,38 +223,97 @@ internal sealed class DrawnHomeForm : Form
     private void DrawModules(Graphics g, Rectangle r)
     {
         g.Clear(Gfx.Bg);
+        Color accent = Gfx.Heat(56);
+        using var fleg = Gfx.F(Gfx.Ui, 12.5f, FontStyle.Bold);
+        // Leyenda de los medidores, centrada encima de los módulos
+        var legend = new[] { "Anillo exterior: temperatura", "Interior: uso", "Límite de protección", "La gota se llena con la RAM" };
+        float total = 0; foreach (var l in legend) total += g.MeasureString(l, fleg).Width + 22;
+        float lx = (r.Width - total) / 2;
+        using (var mb0 = new SolidBrush(Gfx.Muted)) foreach (var l in legend) { g.DrawString(l, fleg, mb0, lx, 6); lx += g.MeasureString(l, fleg).Width + 22; }
+
         string[] titles = { "Perfil", "Ventiladores", "Batería", "Protección" };
-        string[][] lines = { new[] { "Eco  ·  Silencioso", "Equilibrado  ·  Rendimiento" }, new[] { "Curva Equilibrada", "Auto  ·  Manual  ·  Curva" }, new[] { "78 %", "Máx. 80 %  ·  Máx. 100 %" }, new[] { "Límites: CPU 90, GPU 85 °C", "Última vez: nunca" } };
-        float w = (r.Width - 32 - 3 * 14) / 4f;
-        using var ft = Gfx.F(Gfx.Ui, 14.7f, FontStyle.Bold); using var fl = Gfx.F(Gfx.Ui, 13.3f);
+        float w = (r.Width - 32 - 3 * 14) / 4f, top = 36;
+        using var ft = new Font(Gfx.Ui, 15f, FontStyle.Bold, GraphicsUnit.Pixel); using var fbig = Gfx.F(Gfx.Display, 19f);
+        using var fp = Gfx.F(Gfx.Ui, 13f, FontStyle.Bold); using var fl = Gfx.F(Gfx.Ui, 13f, FontStyle.Bold);
         using var tb = new SolidBrush(Gfx.Text); using var mb = new SolidBrush(Gfx.Muted);
         using var pb = new SolidBrush(Gfx.Panel); using var lp = new Pen(Gfx.Line);
         for (int i = 0; i < 4; i++)
         {
-            var box = new RectangleF(16 + i * (w + 14), 10, w, r.Height - 30);
-            using var path = Gfx.Rounded(box, 10);
-            g.FillPath(pb, path); g.DrawPath(lp, path);
-            g.DrawString(titles[i], ft, tb, box.X + 18, box.Y + 16);
-            g.DrawString(lines[i][0], fl, tb, box.X + 18, box.Y + 54);
-            g.DrawString(lines[i][1], fl, mb, box.X + 18, box.Y + 84);
+            var box = new RectangleF(16 + i * (w + 14), top, w, r.Height - top - 14);
+            using (var path = Gfx.Rounded(box, 10)) { g.FillPath(pb, path); g.DrawPath(lp, path); }
+            float x = box.X + 18, y = box.Y + 18;
+            g.DrawString(titles[i], ft, tb, x, y);
+            y += 34;
+            switch (i)
+            {
+                case 0:
+                    float px = x;
+                    px = Pill(g, "Eco", fp, px, y, false, accent) + 8; Pill(g, "Silencioso", fp, px, y, false, accent);
+                    px = Pill(g, "Equilibrado", fp, x, y + 40, false, accent) + 8; Pill(g, "Rendimiento", fp, px, y + 40, true, accent);
+                    break;
+                case 1:
+                    g.DrawString("Curva Equilibrada", fbig, tb, x - 1, y - 4);
+                    px = Pill(g, "Auto", fp, x, y + 34, false, accent) + 8; px = Pill(g, "Manual", fp, px, y + 34, false, accent) + 8; Pill(g, "Curva", fp, px, y + 34, true, accent);
+                    break;
+                case 2:
+                    g.DrawString("78 %", fbig, tb, x - 1, y - 4);
+                    px = Pill(g, "Máx. 80 %", fp, x, y + 34, true, accent) + 8; Pill(g, "Máx. 100 %", fp, px, y + 34, false, accent);
+                    break;
+                case 3:
+                    g.DrawString("Límites: CPU 90, GPU 85 °C", fl, tb, x, y);
+                    g.DrawString("Última vez: nunca", fl, mb, x, y + 28);
+                    break;
+            }
         }
     }
+
+    /// <summary>Botón tipo píldora; devuelve dónde termina.</summary>
+    private static float Pill(Graphics g, string text, Font f, float x, float y, bool on, Color accent)
+    {
+        var sz = g.MeasureString(text, f);
+        var box = new RectangleF(x, y, sz.Width + 20, 32);
+        using (var path = Gfx.Rounded(box, 7))
+        {
+            using var fill = new SolidBrush(on ? Color.FromArgb(28, accent) : Gfx.C(0x14181D));
+            using var border = new Pen(on ? accent : Gfx.Line, on ? 1.4f : 1f);
+            g.FillPath(fill, path); g.DrawPath(border, path);
+        }
+        using var b = new SolidBrush(on ? Gfx.Text : Gfx.Muted);
+        g.DrawString(text, f, b, x + 10, y + (32 - sz.Height) / 2 + 1);
+        return box.Right;
+    }
+
+    private readonly Queue<double> _cpuHist = new(), _gpuHist = new();
 
     private void DrawRail(Graphics g, Rectangle r)
     {
         g.Clear(Gfx.Bg2);
         using var lp = new Pen(Gfx.Line); g.DrawLine(lp, 0, 0, 0, r.Bottom);
-        using var fh = Gfx.F(Gfx.Ui, 15.3f, FontStyle.Bold); using var fl = Gfx.F(Gfx.Ui, 12.7f); using var fv = Gfx.F(Gfx.Display, 18.7f);
+        using var fh = Gfx.F(Gfx.Ui, 15.5f, FontStyle.Bold); using var fl = Gfx.F(Gfx.Ui, 12.5f, FontStyle.Bold); using var fv = Gfx.F(Gfx.Display, 19f);
         using var tb = new SolidBrush(Gfx.Text); using var mb = new SolidBrush(Gfx.Muted);
-        g.DrawString("Supervisión", fh, tb, 20, 22);
-        float y = 64;
-        foreach (var (n, v) in new[] { ("CPU", $"{_sim.Cpu:F0} °C"), ("GPU", $"{_sim.Gpu:F0} °C"), ("Ventilador CPU", $"{_sim.CpuRpm:N0}"), ("Ventilador GPU", $"{_sim.GpuRpm:N0}"), ("Perfil", "Rendimiento"), ("Batería", "78 %"), ("RAM del sistema", $"{_sim.Ram:F0} %") })
+        g.DrawString("Supervisión", fh, tb, 20, 24);
+        float y = 64, right = r.Width - 20;
+        void Row(string n, string v)
         {
-            g.DrawString(n, fl, mb, 20, y + 6);
+            g.DrawString(n, fl, mb, 20, y + 5);
             var sz = g.MeasureString(v, fv);
-            g.DrawString(v, fv, tb, r.Width - 20 - sz.Width, y);
-            y += 44;
-            g.DrawLine(lp, 20, y - 6, r.Width - 20, y - 6);
+            g.DrawString(v, fv, tb, right - sz.Width + 4, y);
+        }
+        void Spark(Queue<double> h, float yy)
+        {
+            if (h.Count < 2) return;
+            double min = double.MaxValue, max = double.MinValue; foreach (var v in h) { min = Math.Min(min, v); max = Math.Max(max, v); }
+            double span = Math.Max(4, max - min), mid = (max + min) / 2;
+            var pts = new PointF[h.Count]; int i = 0;
+            foreach (var v in h) { pts[i] = new PointF(20 + (right - 20) * i / 59f, (float)(yy + 11 - (v - mid) / span * 18)); i++; }
+            using var pen = new Pen(Color.FromArgb(200, Gfx.Heat(max)), 1.6f) { LineJoin = LineJoin.Round };
+            g.DrawLines(pen, pts);
+        }
+        Row("CPU", $"{_sim.Cpu:F0} °C"); Spark(_cpuHist, y + 32); y += 78;
+        Row("GPU", $"{_sim.Gpu:F0} °C"); Spark(_gpuHist, y + 32); y += 82;
+        foreach (var (n, v) in new[] { ("Ventilador CPU", $"{_sim.CpuRpm:N0}"), ("Ventilador GPU", $"{_sim.GpuRpm:N0}"), ("Perfil", "Rendimiento"), ("Batería", "78 %"), ("RAM del sistema", $"{_sim.Ram:F0} %") })
+        {
+            Row(n, v); y += 38;
         }
     }
 }
@@ -291,7 +355,7 @@ internal sealed class HeroView : Control
         float s = Math.Max(240, Math.Min(410, Math.Min((w - 196) / 2 - 20, h - 50)));
         float cy = h / 2 - 10;
         RectangleF R(float x, float y, float rw, float rh) => new(x * k, y * k, rw * k, rh * k);
-        _hubR = R(w / 2 - 85, cy - 120, 170, 240);
+        _hubR = R(w / 2 - 85, cy - 120, 170, 262); // alto de sobra: el texto de la RAM llega hasta ~250
         _cpuR = R(w / 2 - 98 - s - 10, cy - s / 2, s, s);
         _gpuR = R(w / 2 + 98 + 10, cy - s / 2, s, s);
         RebuildBg(); RebuildFg(); Invalidate();
