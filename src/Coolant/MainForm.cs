@@ -51,6 +51,7 @@ internal sealed class MainForm : Form
     private bool? _limit80;
     private TimeSpan _startup;
     private string _selfText = "";
+    private string? _ecWarning;
 
     public event Action<PerformanceProfile>? ProfileRequested;
     public event Action<bool, int>? FanRequested; // (manual, porcentaje)
@@ -127,6 +128,13 @@ internal sealed class MainForm : Form
     {
         _curveInfo = text;
         InvalidateControls();
+    }
+
+    /// <summary>Aviso fijo de EC colgado en el panel de supervisión (null lo quita).</summary>
+    public void SetEcWarning(string? text)
+    {
+        _ecWarning = text;
+        _rail.Invalidate();
     }
 
     public void SetBatteryLimitUi(bool? limit80)
@@ -278,6 +286,24 @@ internal sealed class MainForm : Form
         using var db = new SolidBrush(Gfx.Dim);
         g.DrawString("Supervisión", fh, tb, 20, 24);
         float y = 64, right = r.Width - 20;
+        if (_ecWarning is { } warn)
+        {
+            using var fw = Gfx.F(Gfx.Ui, 12f, FontStyle.Bold);
+            var box = new RectangleF(14, y - 6, r.Width - 28, 0);
+            var textArea = new SizeF(box.Width - 24, 400);
+            box.Height = g.MeasureString(warn, fw, textArea).Height + 22;
+            var hot = Gfx.Heat(100);
+            using (var path = Gfx.Rounded(box, 8))
+            using (var fill = new SolidBrush(Color.FromArgb(36, hot)))
+            using (var border = new Pen(hot, 1.4f))
+            {
+                g.FillPath(fill, path);
+                g.DrawPath(border, path);
+            }
+            using var wb = new SolidBrush(Gfx.Text);
+            g.DrawString(warn, fw, wb, new RectangleF(box.X + 12, box.Y + 11, textArea.Width, box.Height - 16));
+            y = box.Bottom + 18;
+        }
         void Row(string n, string v)
         {
             g.DrawString(n, fl, mb, 20, y + 5);

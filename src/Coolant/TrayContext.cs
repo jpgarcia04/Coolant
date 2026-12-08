@@ -17,6 +17,11 @@ internal sealed class TrayContext : ApplicationContext
     private readonly AcerWmi _wmi;
     private readonly FanGuard _fans;
     private readonly FanCurveController _curves;
+    // EC colgado (2026-12-08): se detecta cruzando lo que ya se lee con el uso de CPU de Windows (sin consultas nuevas).
+    private readonly EcHangDetector _ecHang = new();
+    private readonly CpuLoad _cpuLoad = new();
+    private DateTime _ecNextNotify;
+    private static readonly TimeSpan EcRenotify = TimeSpan.FromMinutes(15);
     private readonly IReadOnlyList<CurveSet> _curveSets;
     private readonly string? _curveLoadError;
     private readonly Settings _settings = Settings.Load();
@@ -218,6 +223,8 @@ internal sealed class TrayContext : ApplicationContext
         if (_suspended)
         {
             _suspended = false;
+            _ecHang.ResetTimers(); // los intervalos de antes de dormir no cuentan como seguidos
+            _cpuLoad.Sample();
             _timer.Start();
             Refresh();
         }
@@ -432,6 +439,8 @@ internal sealed class TrayContext : ApplicationContext
 
         bool curve = _curves.Active is not null;
         bool notified = false;
+        if (justReturned) { _ecHang.ResetTimers(); _cpuLoad.Sample(); }
+        else CheckEcHang(s);
         if (justReturned)
         {
             UpdateInterval();
@@ -481,11 +490,47 @@ internal sealed class TrayContext : ApplicationContext
             _form.SetCurveInfo(_curves.Paused ? "en pausa (automático)" : $"CPU {_curves.CpuPercent} % · GPU {_curves.GpuPercent} %");
 
         // NotifyIcon.Text admite como máximo 63 caracteres
-        string tip = $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
+        string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
 
         if (_form.Visible) _form.UpdateSensors(s);
     }
+
+    /// <summary>
+    /// EC colgado: aviso en pantalla (y repetido cada 15 min mientras dure) y, con curva, la velocidad no baja.
+    /// En manual Coolant ya no la baja solo; FanGuard no saltará porque lee el mismo sensor. No hay escritura nueva:
+    /// no se fuerza nada al firmware, solo se deja de bajar y se avisa.
+    /// </summary>
+    private void CheckEcHang(SensorSnapshot s)
+    {
+        var now = DateTime.Now;
+        switch (_ecHang.Update(s, _cpuLoad.Sample(), _fans.ManualActive, now))
+        {
+            case EcHangDetector.Change.Suspected:
+                _curves.HoldSpeed = true;
+                FanWatchdog.Log($"coolant: EC sospechoso de estar colgado: {_ecHang.Reason}");
+                _form.SetEcWarning(EcWarningText());
+                Notify(EcWarningText(), ToolTipIcon.Warning);
+                _ecNextNotify = now + EcRenotify;
+                break;
+            case EcHangDetector.Change.Cleared:
+                _curves.HoldSpeed = false;
+                FanWatchdog.Log("coolant: el EC vuelve a dar valores normales");
+                _form.SetEcWarning(null);
+                Notify("El controlador del portátil vuelve a dar temperaturas normales.", ToolTipIcon.Info);
+                break;
+            case EcHangDetector.Change.None when _ecHang.Suspected && now >= _ecNextNotify:
+                Notify(EcWarningText(), ToolTipIcon.Warning);
+                _ecNextNotify = now + EcRenotify;
+                break;
+        }
+    }
+
+    private string EcWarningText() =>
+        $"El controlador del portátil (EC) parece colgado: {_ecHang.Reason}. Las temperaturas y los ventiladores no son " +
+        "fiables y la protección de Coolant no puede actuar. Guarda tu trabajo y apaga el portátil del todo " +
+        "(Apagar, no Reiniciar)." +
+        (_curves.Active is not null ? " Mientras tanto, la curva no bajará la velocidad." : "");
 
     private void ShowForm()
     {
