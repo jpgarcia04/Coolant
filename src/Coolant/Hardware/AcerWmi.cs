@@ -38,10 +38,15 @@ public sealed class AcerWmi : IDisposable
         if (!method.StartsWith("Get", StringComparison.Ordinal))
             throw new InvalidOperationException($"{method} no es un método de lectura.");
 
-        using var inParams = _instance.GetMethodParameters(method);
-        inParams["gmInput"] = input;
-        using var outParams = _instance.InvokeMethod(method, inParams, null);
-        return Convert.ToUInt64(outParams["gmOutput"]);
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            using var inParams = _instance.GetMethodParameters(method);
+            inParams["gmInput"] = input;
+            using var outParams = _instance.InvokeMethod(method, inParams, null);
+            return Convert.ToUInt64(outParams["gmOutput"]);
+        }
+        finally { CallStats.Record(method, t0); }
     }
 
     /// <summary>Bitmap de sensores soportados (sensor N soportado si el bit N-1 está a 1).</summary>
@@ -89,10 +94,15 @@ public sealed class AcerWmi : IDisposable
         if (method is not ("SetGamingMiscSetting" or "SetGamingFanBehavior" or "SetGamingFanSpeed"))
             throw new InvalidOperationException($"{method} no está en la lista de escrituras probadas.");
 
-        using var inParams = _instance.GetMethodParameters(method);
-        inParams["gmInput"] = input;
-        using var outParams = _instance.InvokeMethod(method, inParams, null);
-        return (Convert.ToUInt64(outParams["gmOutput"]) & 0xFF) == 0;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            using var inParams = _instance.GetMethodParameters(method);
+            inParams["gmInput"] = input;
+            using var outParams = _instance.InvokeMethod(method, inParams, null);
+            return (Convert.ToUInt64(outParams["gmOutput"]) & 0xFF) == 0;
+        }
+        finally { CallStats.Record(method, t0); }
     }
 
     /// <summary>Cambia el perfil si el firmware lo anuncia como soportado. Devuelve false si lo rechaza.</summary>
@@ -124,6 +134,18 @@ public sealed class AcerWmi : IDisposable
         bool gpu = Set("SetGamingFanSpeed", 0x04ul | ((ulong)gpuPercent << 8));
         return cpu && gpu;
     }
+
+    /// <summary>
+    /// Lectura ligera, para cuando la ventana está cerrada: solo las temperaturas y, si se pide, el modo de
+    /// los ventiladores (2-3 consultas en vez de 6). RPM y perfil quedan en null.
+    /// </summary>
+    public SensorSnapshot ReadLight(bool withFanModes) => new(
+        CpuTemp: ReadSensor(Sensor.CpuTemperature),
+        GpuTemp: ReadSensor(Sensor.GpuTemperature),
+        CpuFanRpm: null,
+        GpuFanRpm: null,
+        Profile: null,
+        FanModes: withFanModes ? GetFanModes() : (FanMode.Auto, FanMode.Auto));
 
     public SensorSnapshot ReadAll() => new(
         CpuTemp: ReadSensor(Sensor.CpuTemperature),
@@ -165,3 +187,46 @@ public enum FanMode : byte
 public readonly record struct SensorSnapshot(
     int? CpuTemp, int? GpuTemp, int? CpuFanRpm, int? GpuFanRpm, PerformanceProfile? Profile,
     (FanMode Cpu, FanMode Gpu) FanModes);
+
+/// <summary>
+/// Cuenta y cronometra las consultas al firmware (cada una la ejecuta el controlador embebido; si son
+/// muchas o lentas pueden notarse como tirones). Coolant vuelca un resumen en coolant.log cada 5 min.
+/// </summary>
+public static class CallStats
+{
+    private static readonly object Gate = new();
+    private static int _calls, _slow;
+    private static double _totalMs, _maxMs;
+    private static string _maxMethod = "";
+    private static DateTime _since = DateTime.Now;
+
+    public const double SlowMs = 250;
+
+    internal static void Record(string method, long startTimestamp)
+    {
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+        lock (Gate)
+        {
+            _calls++;
+            _totalMs += ms;
+            if (ms > _maxMs) { _maxMs = ms; _maxMethod = method; }
+            if (ms >= SlowMs) _slow++;
+        }
+        if (ms >= SlowMs) FanWatchdog.Log($"wmi: {method} tardó {ms:F0} ms");
+    }
+
+    /// <summary>Resumen desde la última llamada, y pone los contadores a cero.</summary>
+    public static string TakeSummary()
+    {
+        lock (Gate)
+        {
+            double minutes = Math.Max((DateTime.Now - _since).TotalMinutes, 1e-9);
+            string line = _calls == 0
+                ? $"wmi: 0 consultas en {minutes:F1} min"
+                : $"wmi: {_calls} consultas en {minutes:F1} min ({_calls / minutes / 60:F2}/s), media {_totalMs / _calls:F1} ms, " +
+                  $"máx {_maxMs:F0} ms ({_maxMethod}), lentas (≥{SlowMs:F0} ms): {_slow}";
+            _calls = 0; _slow = 0; _totalMs = 0; _maxMs = 0; _maxMethod = ""; _since = DateTime.Now;
+            return line;
+        }
+    }
+}

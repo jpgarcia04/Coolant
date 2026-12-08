@@ -29,6 +29,13 @@ internal sealed class TrayContext : ApplicationContext
     private const int ResumeDelayMs = 8000;
     private readonly System.Windows.Forms.Timer _resumeDelay = new() { Interval = ResumeDelayMs };
     private bool _suspended;
+    private PerformanceProfile? _lastProfile;
+    // Latido para el vigilante: si deja de llegar 15 s con los ventiladores en manual, los vuelve a auto.
+    private readonly EventWaitHandle _heartbeat = new(false, EventResetMode.AutoReset, FanWatchdog.HeartbeatName);
+    private readonly System.Windows.Forms.Timer _statsTimer = new() { Interval = 5 * 60_000 };
+    // Windows quita sin avisar un gancho de teclado que tarda en responder (por ejemplo, si el sistema va
+    // atascado). Se vuelve a poner cada minuto por si acaso: es barato.
+    private readonly System.Windows.Forms.Timer _hookRefresh = new() { Interval = 60_000 };
     private bool _yieldingToNitroSense;
     private readonly PowerWatcher _power; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
@@ -121,6 +128,15 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Start();
 
         _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();
+        _statsTimer.Tick += (_, _) => FanWatchdog.Log(CallStats.TakeSummary());
+        _statsTimer.Start();
+        _hookRefresh.Tick += (_, _) =>
+        {
+            if (!_nitroKey.Installed || _nitroKey.Learning) return;
+            _nitroKey.Uninstall();
+            if (!_nitroKey.Install()) FanWatchdog.Log("coolant: no se pudo volver a poner el gancho de teclado");
+        };
+        _hookRefresh.Start();
         _power = new PowerWatcher();
         _power.Changed += OnPowerChanged;
 
@@ -384,6 +400,7 @@ internal sealed class TrayContext : ApplicationContext
         // ventiladores al firmware y deja de leer WMI. En las pruebas del 2026-12-07, NitroSense se quedaba en
         // blanco con los ventiladores en manual, y se congelaba si Coolant leía a la vez (los dos usan los
         // mismos métodos del firmware).
+        _heartbeat.Set(); // también en pausa por NitroSense: Coolant sigue respondiendo
         bool nsOpen = NitroSenseWindowOpen();
         if (nsOpen)
         {
@@ -405,8 +422,11 @@ internal sealed class TrayContext : ApplicationContext
         bool justReturned = _yieldingToNitroSense;
         _yieldingToNitroSense = false;
 
+        _heartbeat.Set();
         SensorSnapshot s;
-        try { s = _wmi.ReadAll(); }
+        // Con la ventana cerrada basta con las temperaturas (y el modo de ventiladores si Coolant los
+        // controla): menos consultas al firmware.
+        try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
 
         bool curve = _curves.Active is not null;
@@ -460,7 +480,7 @@ internal sealed class TrayContext : ApplicationContext
             _form.SetCurveInfo(_curves.Paused ? "en pausa (automático)" : $"CPU {_curves.CpuPercent} % · GPU {_curves.GpuPercent} %");
 
         // NotifyIcon.Text admite como máximo 63 caracteres
-        string tip = $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(s.Profile)}";
+        string tip = $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
 
         if (_form.Visible) _form.UpdateSensors(s);
@@ -484,6 +504,10 @@ internal sealed class TrayContext : ApplicationContext
         _resumeDelay.Stop();
         _timer.Stop();
         _batteryHotkey?.Dispose();
+        _statsTimer.Stop();
+        _hookRefresh.Stop();
+        FanWatchdog.Log(CallStats.TakeSummary());
+        _heartbeat.Dispose();
         _learnTimeout.Stop();
         _nitroKey.Dispose();
         _showWait.Unregister(null);
