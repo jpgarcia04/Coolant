@@ -40,6 +40,7 @@ function Media($modo, $campo) {
     ($v | Measure-Object -Average).Average
 }
 $res = foreach ($m in 'winforms', 'wpf') {
+    if (-not ($filas | Where-Object modo -eq $m)) { continue }
     [pscustomobject]@{
         Modo                   = $m
         'Arranque (ms)'        = [math]::Round((Media $m 'arranque_proceso_ms'))

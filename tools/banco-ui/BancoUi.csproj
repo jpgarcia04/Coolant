@@ -14,7 +14,9 @@
     <RootNamespace>BancoUi</RootNamespace>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- WPF no funciona con InvariantGlobalization (necesita culturas para las fuentes).
+         Se quita en los dos modos para que la comparación sea justa: Coolant en WPF también tendría que quitarlo. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>

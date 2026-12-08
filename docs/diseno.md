@@ -47,4 +47,5 @@ Reglas para que no rompa los objetivos de la visión (menos de 50 MB, nada de ti
 - La interfaz **no añade consultas WMI**: pinta lo que ya lee `ReadFull`/`ReadLight`. Las turbinas giran con las RPM de la última lectura, interpoladas.
 - Medir RAM y arranque con la ventana WPF antes de darla por buena (hoy: 13 MB privados, 1,1 s). Para eso está el **banco de pruebas** `tools/banco-ui/` (`medir.ps1`): la pantalla de Inicio en WPF con datos simulados frente a una ventana WinForms como la actual, sin tocar el hardware. Mide arranque, RAM y CPU con la ventana abierta, y RAM con la ventana cerrada.
 - Ojo: al cerrar la ventana, la memoria de la ventana se libera, pero las librerías de WPF ya cargadas se quedan hasta salir de Coolant. Con la ventana cerrada no vuelve del todo a lo de ahora; el banco lo mide.
+- WPF no funciona con `InvariantGlobalization` (lo usa Coolant hoy): pasar a WPF obliga a quitarlo, y eso también cuesta algo de RAM. El banco lo quita en los dos modos para comparar igual.
 - Plan B si WPF sale caro: seguir en WinForms y dibujar los medidores con SkiaSharp (acelerado por GPU).
