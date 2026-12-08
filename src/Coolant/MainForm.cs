@@ -55,11 +55,14 @@ internal sealed class MainForm : Form
     private TimeSpan _startup;
     private string _selfText = "";
     private string? _ecWarning;
+    private bool _autoProfileOn;
+    private string _autoProfileInfo = "desactivado";
 
     public event Action<PerformanceProfile>? ProfileRequested;
     public event Action<bool, int>? FanRequested; // (manual, porcentaje)
     public event Action<string>? CurveRequested; // nombre de la curva
     public event Action<bool>? BatteryLimitRequested; // true = límite 80 %
+    public event Action? AutoProfileToggleRequested; // perfil automático por app: activar/desactivar
 
     public bool AllowClose { get; set; }
 
@@ -145,6 +148,15 @@ internal sealed class MainForm : Form
         _ecWarning = text;
         _alert.Visible = text is not null;
         _alert.Invalidate();
+    }
+
+    /// <summary>Perfil automático por app: si está activado y qué hace ahora (p. ej. "EA FC → Rendimiento").</summary>
+    public void SetAutoProfileUi(bool on, string info)
+    {
+        if (_autoProfileOn == on && _autoProfileInfo == info) return;
+        _autoProfileOn = on;
+        _autoProfileInfo = info;
+        InvalidateControls();
     }
 
     public void SetBatteryLimitUi(bool? limit80)
@@ -412,6 +424,20 @@ internal sealed class MainForm : Form
                         var target = p.Profile;
                         return (p.Name, _profile == p.Profile, (Action)(() => ProfileRequested?.Invoke(target)));
                     }));
+                    // Perfil automático por app: interruptor y qué está haciendo.
+                    float ay = bottom + 8;
+                    float pw = Pill(g, panel, "Por app", fp, x, ay, _autoProfileOn, () => AutoProfileToggleRequested?.Invoke()) + 10;
+                    using (var ab = new SolidBrush(_autoProfileOn ? Gfx.Text : Gfx.Muted))
+                    {
+                        if (maxX - pw >= 60)
+                            g.DrawString(FitText(g, _autoProfileInfo, fp, maxX - pw), fp, ab, pw, ay + 7);
+                        else
+                        {
+                            g.DrawString(FitText(g, _autoProfileInfo, fp, maxX - x), fp, ab, x, ay + 40);
+                            ay += 26;
+                        }
+                    }
+                    bottom = ay + 32;
                     break;
                 case 1:
                     g.DrawString(FitText(g, FanModeText, fbig, maxX - x), fbig, tb, x - 1, y - 4);

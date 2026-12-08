@@ -48,6 +48,11 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
     private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
+    // Perfil automático por app (reglas de JP, ver Hardware/AutoProfile.cs).
+    private readonly AutoProfile _autoProfile;
+    private readonly byte _supportedProfiles;
+    private readonly ToolStripMenuItem _autoProfileItem = new() { Text = "Perfil automático por app" };
+    private DateTime _rulesStamp;
     private readonly GlobalHotkey? _batteryHotkey;
     private readonly OsdForm _osd = new();
     private readonly RegisteredWaitHandle _showWait;
@@ -66,7 +71,11 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Tick += (_, _) => Refresh();
 
         bool? limit = ReadBatteryLimit();
-        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null, _curveSets) { Icon = AppIcon.Large };
+        _supportedProfiles = wmi.GetSupportedProfiles() ?? 0;
+        _form = new MainForm(_supportedProfiles, limit is not null, _curveSets) { Icon = AppIcon.Large };
+        _form.AutoProfileToggleRequested += ToggleAutoProfile;
+        _autoProfile = new AutoProfile(wmi.GetProfile, wmi.SetProfile, Environment.ProcessorCount);
+        if (_settings.AutoProfileSession is { } pending) _autoProfile.Resume(pending);
         _form.CurveRequested += OnCurveRequested;
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
@@ -107,6 +116,10 @@ internal sealed class TrayContext : ApplicationContext
             if (_batteryHotkey.Registered) _batteryItem.ShortcutKeyDisplayString = _batteryHotkey.Description;
         }
         menu.Items.Add(new ToolStripSeparator());
+        _autoProfileItem.Checked = _settings.AutoProfileEnabled;
+        _autoProfileItem.Click += (_, _) => ToggleAutoProfile();
+        menu.Items.Add(_autoProfileItem);
+        menu.Items.Add("Editar reglas de perfil por app…", null, (_, _) => EditRules());
         _nitroKeyItem.Click += (_, _) => ToggleNitroKey();
         menu.Items.Add(_nitroKeyItem);
         _autostartItem.Click += (_, _) => ToggleAutostart();
@@ -130,6 +143,7 @@ internal sealed class TrayContext : ApplicationContext
             Visible = true,
         };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleForm(); };
+        ReloadRules(notify: _settings.AutoProfileEnabled);
 
         // Si al arrancar los ventiladores están en manual (p. ej., tras un cierre forzado), lo mostramos tal cual.
         var modes = wmi.GetFanModes();
@@ -209,6 +223,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _suspended = true;
             _timer.Stop();
+            _autoProfile.Pause();
             if (_fans.ManualActive)
             {
                 if (_curves.Active is not null) _curves.Pause();
@@ -244,20 +259,141 @@ internal sealed class TrayContext : ApplicationContext
         FanWatchdog.Log("coolant: de vuelta tras la pausa por energía");
     }
 
-    private static bool NitroSenseWindowOpen()
+    /// <summary>
+    /// Un solo recorrido de procesos por lectura (ya se hacía para NitroSense): mira si la ventana de NitroSense está
+    /// abierta y, si no lo está y el perfil por app está activado, le pasa los procesos a las reglas. Los nombres salen
+    /// de la instantánea de Windows sin abrir los procesos; solo se abren (tiempo de CPU) los de reglas con uso mínimo.
+    /// </summary>
+    private bool ScanProcesses()
     {
-        bool open = false;
-        foreach (var p in Process.GetProcesses())
+        var all = Process.GetProcesses();
+        try
         {
-            try
+            bool open = false;
+            var byName = new Dictionary<string, List<int>>();
+            var byPid = new Dictionary<int, Process>();
+            foreach (var p in all)
             {
-                if (!open && p.ProcessName.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
-                    open = true;
+                try
+                {
+                    string name = p.ProcessName;
+                    if (!open && name.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
+                        open = true;
+                    string key = name.ToLowerInvariant();
+                    if (!byName.TryGetValue(key, out var pids)) byName[key] = pids = [];
+                    pids.Add(p.Id);
+                    byPid[p.Id] = p;
+                }
+                catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
             }
-            catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
-            finally { p.Dispose(); }
+            if (open || !_settings.AutoProfileEnabled || _suspended) return open;
+
+            ReloadRules(notify: true);
+            var ev = _autoProfile.Tick(byName, pid =>
+            {
+                try { return byPid.TryGetValue(pid, out var proc) ? proc.TotalProcessorTime : null; }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+                { return null; } // protegido (antitrampas) o ya cerrado
+            }, DateTime.Now);
+            OnAutoProfileEvent(ev);
+            return false;
         }
-        return open;
+        finally
+        {
+            foreach (var p in all) p.Dispose();
+        }
+    }
+
+    private void OnAutoProfileEvent(AutoProfile.Event? ev)
+    {
+        if (ev is not null)
+        {
+            FanWatchdog.Log($"coolant: {ev.Message}");
+            Notify(AutoProfileNotice(ev), ev.Warning ? ToolTipIcon.Warning : ToolTipIcon.Info);
+        }
+        // Guardar la sesión solo si cambió, para poder volver al perfil de antes aunque Coolant se cierre o se cuelgue.
+        if (_settings.AutoProfileSession != _autoProfile.Session)
+        {
+            _settings.AutoProfileSession = _autoProfile.Session;
+            _settings.Save();
+        }
+        _form.SetAutoProfileUi(_settings.AutoProfileEnabled, AutoProfileInfo());
+    }
+
+    /// <summary>Texto del aviso: el mensaje del registro, con los nombres de perfil en español.</summary>
+    private static string AutoProfileNotice(AutoProfile.Event ev)
+    {
+        string m = ev.Message.StartsWith("perfil auto: ", StringComparison.Ordinal) ? ev.Message[13..] : ev.Message;
+        foreach (var p in Enum.GetValues<PerformanceProfile>()) m = m.Replace(p.ToString(), ProfileName(p));
+        return "Perfil por app: " + m + ".";
+    }
+
+    private string AutoProfileInfo()
+    {
+        if (!_settings.AutoProfileEnabled) return "desactivado";
+        if (_autoProfile.Session is { } s)
+            return s.Overridden ? $"{s.Rule}: cambiado a mano" : $"{s.Rule} → {ProfileName(s.Applied)}";
+        int n = _autoProfile.Rules.Count;
+        return n == 0 ? "sin reglas" : n == 1 ? "1 regla, esperando" : $"{n} reglas, esperando";
+    }
+
+    /// <summary>Lee las reglas al arrancar y cada vez que cambia el archivo (se mira la fecha, sin abrirlo).</summary>
+    private void ReloadRules(bool notify)
+    {
+        DateTime stamp;
+        try { stamp = File.Exists(AppRuleStore.FilePath) ? File.GetLastWriteTimeUtc(AppRuleStore.FilePath) : default; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        if (stamp == _rulesStamp) return;
+        bool first = _rulesStamp == default && _autoProfile.Rules.Count == 0;
+        _rulesStamp = stamp;
+        var (rules, error) = AppRuleStore.Load(_supportedProfiles);
+        _autoProfile.Rules = rules;
+        FanWatchdog.Log($"coolant: perfil por app: {rules.Count} reglas leídas" + (error is null ? "" : $" ({error})"));
+        if (error is not null && notify) Notify(error, ToolTipIcon.Warning);
+        else if (!first && notify && _settings.AutoProfileEnabled) Notify($"Perfil por app: reglas actualizadas ({rules.Count}).", ToolTipIcon.Info);
+        _form.SetAutoProfileUi(_settings.AutoProfileEnabled, AutoProfileInfo());
+    }
+
+    private void ToggleAutoProfile()
+    {
+        bool on = !_settings.AutoProfileEnabled;
+        if (on && AppRuleStore.EnsureExists() is string err)
+        {
+            Notify($"No se pudo crear perfiles-por-app.json: {err}", ToolTipIcon.Warning);
+            return;
+        }
+        _settings.AutoProfileEnabled = _autoProfileItem.Checked = on;
+        _settings.Save();
+        if (on)
+        {
+            ReloadRules(notify: true);
+            Notify(_autoProfile.Rules.Count == 0
+                ? "Perfil por app activado, pero no hay reglas: edítalas desde el menú del icono."
+                : $"Perfil por app activado ({_autoProfile.Rules.Count} reglas). Cada cambio sale en un aviso.", ToolTipIcon.Info);
+            OnAutoProfileEvent(null);
+        }
+        else
+        {
+            // Reversión: si una regla había cambiado el perfil, vuelve ya al de antes.
+            var ev = _autoProfile.Stop("desactivado");
+            if (ev is null) Notify("Perfil por app desactivado.", ToolTipIcon.Info);
+            OnAutoProfileEvent(ev);
+            Refresh();
+        }
+    }
+
+    private void EditRules()
+    {
+        if (AppRuleStore.EnsureExists() is string err)
+        {
+            Notify($"No se pudo crear perfiles-por-app.json: {err}", ToolTipIcon.Warning);
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{AppRuleStore.FilePath}\"") { UseShellExecute = false })?.Dispose(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            Notify($"No se pudo abrir el Bloc de notas. El archivo está en {AppRuleStore.FilePath}", ToolTipIcon.Warning);
+        }
     }
 
     private void ToggleNitroKey()
@@ -353,6 +489,16 @@ internal sealed class TrayContext : ApplicationContext
         try { ok = _wmi.SetProfile(profile); }
         catch (Exception ex) { Debug.WriteLine(ex); ok = false; }
         if (!ok) Notify($"El firmware rechazó el perfil {ProfileName(profile)}.", ToolTipIcon.Warning);
+        else
+        {
+            var ev = _autoProfile.ManualChange(profile);
+            if (ev is not null)
+            {
+                FanWatchdog.Log($"coolant: perfil auto: {ev.Message}");
+                Notify($"Perfil por app: respeto tu cambio hasta que cierres {_autoProfile.Session?.Rule}.", ToolTipIcon.Info);
+            }
+            OnAutoProfileEvent(null);
+        }
         Refresh();
     }
 
@@ -422,12 +568,13 @@ internal sealed class TrayContext : ApplicationContext
         // blanco con los ventiladores en manual, y se congelaba si Coolant leía a la vez (los dos usan los
         // mismos métodos del firmware).
         _heartbeat.Set(); // también en pausa por NitroSense: Coolant sigue respondiendo
-        bool nsOpen = NitroSenseWindowOpen();
+        bool nsOpen = ScanProcesses();
         if (nsOpen)
         {
             if (!_yieldingToNitroSense)
             {
                 _yieldingToNitroSense = true;
+                _autoProfile.Pause();
                 if (_fans.ManualActive)
                 {
                     if (_curves.Active is not null) _curves.Pause(); else _form.SetFanManualUi(false);
@@ -449,6 +596,12 @@ internal sealed class TrayContext : ApplicationContext
         // controla): menos consultas al firmware.
         try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
+
+        if (_settings.AutoProfileEnabled && _autoProfile.Observe(s.Profile) is { } changed)
+        {
+            FanWatchdog.Log($"coolant: perfil auto: {changed.Message}");
+            OnAutoProfileEvent(null);
+        }
 
         bool curve = _curves.Active is not null;
         bool notified = false;
@@ -591,6 +744,13 @@ internal sealed class TrayContext : ApplicationContext
         _batteryHotkey?.Dispose();
         _statsTimer.Stop();
         _hookRefresh.Stop();
+        // Al salir, el perfil vuelve al de antes si lo había puesto una regla (la misma reversión que al desactivar).
+        if (_autoProfile.Stop("Coolant cerrado") is { } autoEv) FanWatchdog.Log($"coolant: {autoEv.Message}");
+        if (_settings.AutoProfileSession is not null && _autoProfile.Session is null)
+        {
+            _settings.AutoProfileSession = null;
+            _settings.Save();
+        }
         FanWatchdog.Log(CallStats.TakeSummary());
         _heartbeat.Dispose();
         _learnTimeout.Stop();

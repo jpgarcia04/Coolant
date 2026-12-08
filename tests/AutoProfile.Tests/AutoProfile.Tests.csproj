@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pruebas de la lógica del perfil automático por app, sin hardware: dotnet run --project tests\AutoProfile.Tests -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Coolant\Hardware\AutoProfile.cs" Link="AutoProfile.cs" />
+  </ItemGroup>
+</Project>
