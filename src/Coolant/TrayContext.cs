@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Coolant.Hardware;
 using Coolant.Platform;
+using Coolant.UI;
 
 namespace Coolant;
 
@@ -17,16 +18,36 @@ internal sealed class TrayContext : ApplicationContext
     private readonly AcerWmi _wmi;
     private readonly FanGuard _fans;
     private readonly FanCurveController _curves;
+    // EC colgado (2026-12-08): se detecta cruzando lo que ya se lee con el uso de CPU de Windows (sin consultas nuevas).
+    private readonly EcHangDetector _ecHang = new();
+    private readonly CpuLoad _cpuLoad = new();
+    private DateTime _ecNextNotify;
+    private static readonly TimeSpan EcRenotify = TimeSpan.FromMinutes(15);
     private readonly IReadOnlyList<CurveSet> _curveSets;
     private readonly string? _curveLoadError;
     private readonly Settings _settings = Settings.Load();
     private readonly NitroKeyHook _nitroKey;
     private readonly ToolStripMenuItem _nitroKeyItem = new() { Text = "Tecla NitroSense abre Coolant" };
     private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
-    private bool _curveAutoNotified; // con curva, avisar solo la primera vez que se vuelve a auto
+    private bool _curveAutoNotified;
+    // Suspensión: al suspender se para todo (lecturas WMI y gancho de teclado) y al despertar se espera
+    // ResumeDelayMs antes de volver, para no competir con Windows y los servicios de Acer justo en ese momento.
+    private const int ResumeDelayMs = 8000;
+    private readonly System.Windows.Forms.Timer _resumeDelay = new() { Interval = ResumeDelayMs };
+    private bool _suspended;
+    private PerformanceProfile? _lastProfile;
+    // Latido para el vigilante: si deja de llegar 15 s con los ventiladores en manual, los vuelve a auto.
+    private readonly EventWaitHandle _heartbeat = new(false, EventResetMode.AutoReset, FanWatchdog.HeartbeatName);
+    private readonly System.Windows.Forms.Timer _statsTimer = new() { Interval = 5 * 60_000 };
+    // Windows quita sin avisar un gancho de teclado que tarda en responder (por ejemplo, si el sistema va
+    // atascado). Se vuelve a poner cada minuto por si acaso: es barato.
+    private readonly System.Windows.Forms.Timer _hookRefresh = new() { Interval = 60_000 };
+    private bool _yieldingToNitroSense;
+    private readonly PowerWatcher _power; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
+    private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
     private readonly GlobalHotkey? _batteryHotkey;
     private readonly OsdForm _osd = new();
     private readonly RegisteredWaitHandle _showWait;
@@ -45,7 +66,7 @@ internal sealed class TrayContext : ApplicationContext
         _timer.Tick += (_, _) => Refresh();
 
         bool? limit = ReadBatteryLimit();
-        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null, _curveSets.Select(c => c.Name)) { Icon = AppIcon.Large };
+        _form = new MainForm(wmi.GetSupportedProfiles() ?? 0, limit is not null, _curveSets) { Icon = AppIcon.Large };
         _form.CurveRequested += OnCurveRequested;
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
         _form.VisibleChanged += (_, _) => UpdateInterval();
@@ -91,6 +112,13 @@ internal sealed class TrayContext : ApplicationContext
         _autostartItem.Click += (_, _) => ToggleAutostart();
         menu.Items.Add(_autostartItem);
         menu.Opening += (_, _) => _autostartItem.Checked = Autostart.GetState() == Autostart.State.On;
+        _splashItem.Checked = _settings.StartupAnimation;
+        _splashItem.Click += (_, _) =>
+        {
+            _settings.StartupAnimation = _splashItem.Checked = !_splashItem.Checked;
+            _settings.Save();
+        };
+        menu.Items.Add(_splashItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
@@ -110,8 +138,26 @@ internal sealed class TrayContext : ApplicationContext
         ShowBatteryLimit(limit);
         Refresh();
         if (showWindow) ShowForm(); else UpdateInterval();
-        _form.SetStartupTime(startup.Elapsed);
+        // Al arrancar con Windows (--tray) el tiempo incluye la espera a que WMI esté listo: no es el arranque real.
+        if (showWindow)
+        {
+            _form.SetStartupTime(startup.Elapsed);
+            PlaySplash(startup);
+        }
         _timer.Start();
+
+        _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();
+        _statsTimer.Tick += (_, _) => FanWatchdog.Log(CallStats.TakeSummary());
+        _statsTimer.Start();
+        _hookRefresh.Tick += (_, _) =>
+        {
+            if (!_nitroKey.Installed || _nitroKey.Learning) return;
+            _nitroKey.Uninstall();
+            if (!_nitroKey.Install()) FanWatchdog.Log("coolant: no se pudo volver a poner el gancho de teclado");
+        };
+        _hookRefresh.Start();
+        _power = new PowerWatcher();
+        _power.Changed += OnPowerChanged;
 
         if (_curveLoadError is not null) Notify(_curveLoadError, ToolTipIcon.Warning);
 
@@ -138,6 +184,80 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         OnBatteryLimitRequested(!current.Value);
+    }
+
+    /// <summary>
+    /// Suspensión o pantalla apagada: se paran las lecturas, se quita el gancho y, si los ventiladores estaban
+    /// en manual o con curva, se devuelven al firmware (vuelta a automático, la reversión ya probada), porque
+    /// Windows puede congelar Coolant y nadie vigilaría la temperatura. Sesión bloqueada: solo se quita el gancho
+    /// (si Windows congelara Coolant con el gancho puesto, el teclado se atascaría en la pantalla de bloqueo).
+    /// Al volver se espera ResumeDelayMs; la curva se reanuda sola (estaba en pausa).
+    /// </summary>
+    private void OnPowerChanged()
+    {
+        bool sleep = _power.Suspended || _power.DisplayOff;
+        bool quiet = sleep || _power.Locked;
+        FanWatchdog.Log($"coolant: energía: suspendido={_power.Suspended} pantalla_apagada={_power.DisplayOff} bloqueado={_power.Locked}");
+
+        if (quiet)
+        {
+            _resumeDelay.Stop();
+            _learnTimeout.Stop();
+            _nitroKey.Uninstall();
+        }
+        if (sleep && !_suspended)
+        {
+            _suspended = true;
+            _timer.Stop();
+            if (_fans.ManualActive)
+            {
+                if (_curves.Active is not null) _curves.Pause();
+                else _form.SetFanManualUi(false);
+                _fans.RestoreAuto();
+                FanWatchdog.Log("coolant: ventiladores devueltos a automático antes de dormir");
+            }
+        }
+        if (!quiet)
+        {
+            _resumeDelay.Stop();
+            _resumeDelay.Start(); // el resto, pasados unos segundos
+        }
+    }
+
+    private void OnResumeDelayElapsed()
+    {
+        _resumeDelay.Stop();
+        if (_power.Suspended || _power.DisplayOff || _power.Locked) return;
+        if (_settings.NitroKeyEnabled && _settings.NitroKeyScan is uint scan && !_nitroKey.Installed)
+        {
+            _nitroKey.Key = (scan, _settings.NitroKeyExtended);
+            _nitroKeyItem.Checked = _nitroKey.Install();
+        }
+        if (_suspended)
+        {
+            _suspended = false;
+            _ecHang.ResetTimers(); // los intervalos de antes de dormir no cuentan como seguidos
+            _cpuLoad.Sample();
+            _timer.Start();
+            Refresh();
+        }
+        FanWatchdog.Log("coolant: de vuelta tras la pausa por energía");
+    }
+
+    private static bool NitroSenseWindowOpen()
+    {
+        bool open = false;
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (!open && p.ProcessName.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
+                    open = true;
+            }
+            catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
+            finally { p.Dispose(); }
+        }
+        return open;
     }
 
     private void ToggleNitroKey()
@@ -239,6 +359,7 @@ internal sealed class TrayContext : ApplicationContext
     private void OnFanRequested(bool manual, int percent)
     {
         _curves.Stop();
+        _yieldingToNitroSense = false;
         bool ok;
         try { ok = manual ? (_fans.ManualActive ? _fans.SetSpeed(percent) : _fans.SetManual(percent)) : _fans.RestoreAuto(); }
         catch (Exception ex) { Debug.WriteLine(ex); _fans.RestoreAuto(); ok = false; }
@@ -292,16 +413,54 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     private void UpdateInterval() =>
-        _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null ? FastMs : SlowMs;
+        _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null || _yieldingToNitroSense ? FastMs : SlowMs;
 
     private void Refresh()
     {
+        // Convivencia: mientras la ventana de NitroSense esté abierta, Coolant se aparta del todo. Le deja los
+        // ventiladores al firmware y deja de leer WMI. En las pruebas del 2026-12-07, NitroSense se quedaba en
+        // blanco con los ventiladores en manual, y se congelaba si Coolant leía a la vez (los dos usan los
+        // mismos métodos del firmware).
+        _heartbeat.Set(); // también en pausa por NitroSense: Coolant sigue respondiendo
+        bool nsOpen = NitroSenseWindowOpen();
+        if (nsOpen)
+        {
+            if (!_yieldingToNitroSense)
+            {
+                _yieldingToNitroSense = true;
+                if (_fans.ManualActive)
+                {
+                    if (_curves.Active is not null) _curves.Pause(); else _form.SetFanManualUi(false);
+                    _fans.RestoreAuto();
+                }
+                UpdateInterval();
+                _tray.Text = "Coolant: en pausa mientras NitroSense está abierto";
+                if (_curves.Active is not null) _form.SetCurveInfo("en pausa (NitroSense abierto)");
+                Notify("NitroSense está abierto: Coolant se aparta (ventiladores en automático) hasta que lo cierres.", ToolTipIcon.Info);
+            }
+            return;
+        }
+        bool justReturned = _yieldingToNitroSense;
+        _yieldingToNitroSense = false;
+
+        _heartbeat.Set();
         SensorSnapshot s;
-        try { s = _wmi.ReadAll(); }
+        // Con la ventana cerrada basta con las temperaturas (y el modo de ventiladores si Coolant los
+        // controla): menos consultas al firmware.
+        try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
 
         bool curve = _curves.Active is not null;
         bool notified = false;
+        if (justReturned) { _ecHang.ResetTimers(); _cpuLoad.Sample(); }
+        else CheckEcHang(s);
+        if (justReturned)
+        {
+            UpdateInterval();
+            Notify(curve ? "NitroSense cerrado: vuelve la curva." : "NitroSense cerrado: Coolant vuelve a leer.", ToolTipIcon.Info);
+            notified = true;
+        }
+
         if (_fans.SyncWithFirmware(s))
         {
             if (!curve) _form.SetFanManualUi(false);
@@ -344,10 +503,72 @@ internal sealed class TrayContext : ApplicationContext
             _form.SetCurveInfo(_curves.Paused ? "en pausa (automático)" : $"CPU {_curves.CpuPercent} % · GPU {_curves.GpuPercent} %");
 
         // NotifyIcon.Text admite como máximo 63 caracteres
-        string tip = $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(s.Profile)}";
+        string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
 
         if (_form.Visible) _form.UpdateSensors(s);
+    }
+
+    /// <summary>
+    /// EC colgado: aviso en pantalla (y repetido cada 15 min mientras dure) y, con curva, la velocidad no baja.
+    /// En manual Coolant ya no la baja solo; FanGuard no saltará porque lee el mismo sensor. No hay escritura nueva:
+    /// no se fuerza nada al firmware, solo se deja de bajar y se avisa.
+    /// </summary>
+    private void CheckEcHang(SensorSnapshot s)
+    {
+        var now = DateTime.Now;
+        switch (_ecHang.Update(s, _cpuLoad.Sample(), _fans.ManualActive, now))
+        {
+            case EcHangDetector.Change.Suspected:
+                _curves.HoldSpeed = true;
+                FanWatchdog.Log($"coolant: EC sospechoso de estar colgado: {_ecHang.Reason}");
+                _form.SetEcWarning(EcWarningText());
+                Notify(EcWarningText(), ToolTipIcon.Warning);
+                _ecNextNotify = now + EcRenotify;
+                break;
+            case EcHangDetector.Change.Cleared:
+                _curves.HoldSpeed = false;
+                FanWatchdog.Log("coolant: el EC vuelve a dar valores normales");
+                _form.SetEcWarning(null);
+                Notify("El controlador del portátil vuelve a dar temperaturas normales.", ToolTipIcon.Info);
+                break;
+            case EcHangDetector.Change.None when _ecHang.Suspected && now >= _ecNextNotify:
+                Notify(EcWarningText(), ToolTipIcon.Warning);
+                _ecNextNotify = now + EcRenotify;
+                break;
+        }
+    }
+
+    private string EcWarningText() =>
+        $"El controlador del portátil (EC) parece colgado: {_ecHang.Reason}. Las temperaturas y los ventiladores no son " +
+        "fiables y la protección de Coolant no puede actuar. Guarda tu trabajo y apaga el portátil del todo " +
+        "(Apagar, no Reiniciar)." +
+        (_curves.Active is not null ? " Mientras tanto, la curva no bajará la velocidad." : "");
+
+    /// <summary>
+    /// Animación de arranque encima de la ventana, que ya está abierta y lista debajo: el tiempo de arranque que se
+    /// muestra no la incluye. Al terminar apunta en coolant.log cuánto costó, para comprobar que no retrasa nada.
+    /// </summary>
+    private void PlaySplash(Stopwatch startup)
+    {
+        if (!_settings.StartupAnimation || !SplashForm.AnimationsEnabled()) return;
+        double window = startup.Elapsed.TotalMilliseconds;
+        long before = PrivateMb();
+        var splash = new SplashForm(_form);
+        splash.Finished += () =>
+        {
+            double secs = splash.Elapsed.TotalSeconds;
+            FanWatchdog.Log($"arranque: ventana a {window:F0} ms; animación: primer fotograma a +{splash.FirstFrame?.TotalMilliseconds ?? -1:F0} ms, " +
+                            $"{splash.Frames} fotogramas en {secs:F1} s ({splash.Frames / Math.Max(secs, .001):F0}/s), " +
+                            $"RAM privada {before} MB antes, {PrivateMb()} MB al terminar");
+        };
+        splash.Show();
+    }
+
+    private static long PrivateMb()
+    {
+        using var me = Process.GetCurrentProcess();
+        return me.PrivateMemorySize64 / (1024 * 1024);
     }
 
     private void ShowForm()
@@ -364,8 +585,14 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _power.Dispose();
+        _resumeDelay.Stop();
         _timer.Stop();
         _batteryHotkey?.Dispose();
+        _statsTimer.Stop();
+        _hookRefresh.Stop();
+        FanWatchdog.Log(CallStats.TakeSummary());
+        _heartbeat.Dispose();
         _learnTimeout.Stop();
         _nitroKey.Dispose();
         _showWait.Unregister(null);

@@ -11,6 +11,8 @@ namespace Coolant.Hardware;
 ///   - Si FanGuard o el vigilante vuelven a automático por temperatura, la curva queda en pausa y se
 ///     reanuda sola cuando la CPU y la GPU bajan 10 °C por debajo de sus límites.
 ///   - Si falta una temperatura, vuelve a automático (pausa).
+///   - Con <see cref="HoldSpeed"/> (EC sospechoso de estar colgado, ver EcHangDetector) nunca baja la velocidad ni
+///     se reanuda desde la pausa: las temperaturas que da el firmware no son fiables.
 /// </summary>
 public sealed class FanCurveController
 {
@@ -27,6 +29,8 @@ public sealed class FanCurveController
     public bool Paused { get; private set; }
     public int CpuPercent { get; private set; }
     public int GpuPercent { get; private set; }
+    /// <summary>No bajar nunca la velocidad (ni reanudar): las temperaturas del firmware no son fiables.</summary>
+    public bool HoldSpeed { get; set; }
 
     public FanCurveController(FanGuard fans) => _fans = fans;
 
@@ -43,6 +47,12 @@ public sealed class FanCurveController
         return true;
     }
 
+    /// <summary>Pausa en silencio (por ejemplo, antes de dormir); se reanuda sola cuando haga fresco.</summary>
+    public void Pause()
+    {
+        if (Active is not null) Paused = true;
+    }
+
     public void Stop()
     {
         Active = null;
@@ -56,6 +66,8 @@ public sealed class FanCurveController
 
         if (s.CpuTemp is not int cpuT || s.GpuTemp is not int gpuT)
         {
+            // Con el EC sospechoso, automático podría ser "parados" (2026-12-08): se queda la velocidad actual.
+            if (HoldSpeed && _fans.ManualActive) return Change.None;
             if (_fans.ManualActive) _fans.RestoreAuto();
             if (Paused) return Change.None;
             Paused = true;
@@ -69,6 +81,7 @@ public sealed class FanCurveController
                 Paused = true;
                 return Change.Paused;
             }
+            if (HoldSpeed) return Change.None; // "hace fresco" saldría de un sensor que no es fiable
             bool cool = cpuT < FanGuard.MaxCpuTempManual - ResumeMargin && gpuT < FanGuard.MaxGpuTempManual - ResumeMargin;
             if (!cool) return Change.None;
             if (!Start(set, s)) return Change.None; // se reintenta en la siguiente lectura
@@ -89,8 +102,8 @@ public sealed class FanCurveController
         return Change.None;
     }
 
-    private static int Next(int current, int target, bool hot) =>
+    private int Next(int current, int target, bool hot) =>
         target >= current
             ? (hot ? target : Math.Min(target, current + MaxStepUp))
-            : Math.Max(target, current - MaxStepDown);
+            : HoldSpeed ? current : Math.Max(target, current - MaxStepDown);
 }

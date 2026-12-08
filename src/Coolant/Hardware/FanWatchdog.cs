@@ -7,8 +7,8 @@ namespace Coolant.Hardware;
 /// pasar a modo manual. Cubre lo que FanGuard no puede cubrir desde dentro de Coolant:
 ///   - si Coolant muere sin ejecutar código (lo matan, o se cae de golpe) con los ventiladores en manual,
 ///     el vigilante los vuelve a automático;
-///   - si Coolant se cuelga, el vigilante sigue mirando las temperaturas y vuelve a automático con los
-///     mismos límites que FanGuard.
+///   - si Coolant se cuelga (deja de "latir" 15 s), el vigilante vuelve a automático.
+/// Para no cargar el firmware, mientras Coolant late solo consulta el modo de los ventiladores cada 10 s.
 /// Solo usa la escritura de vuelta a automático (SetGamingFanBehavior modo 1), la reversión ya probada.
 /// Se cierra solo tras 30 s seguidos en automático; Coolant lo vuelve a lanzar si hace falta.
 /// Limitación: "Finalizar árbol de procesos" en el Administrador de tareas mata también al vigilante.
@@ -29,21 +29,41 @@ public static class FanWatchdog
         var wmi = AcerWmi.TryOpen();
         if (wmi is null) { Log("vigilante: no se pudo abrir AcerGamingFunction"); return 2; }
 
+        using var heartbeat = new EventWaitHandle(false, EventResetMode.AutoReset, HeartbeatName);
         using (wmi)
         using (parent)
         {
             Log($"vigilante: iniciado, vigilando a Coolant (PID {parentPid})");
-            int idleMs = 0;
+            // Para no sumar consultas al firmware, el vigilante casi no llama a WMI mientras Coolant late:
+            // solo mira el modo de los ventiladores cada CheckEveryMs (para saber si puede cerrarse) o si
+            // Coolant muere o deja de latir.
+            var lastBeat = DateTime.UtcNow;
+            var lastCheck = DateTime.MinValue;
+            var autoSince = (DateTime?)null;
             while (true)
             {
+                var before = DateTime.UtcNow;
                 bool parentGone = parent is null || parent.WaitForExit(PollMs);
+                if (!parentGone && (DateTime.UtcNow - before).TotalMilliseconds > PollMs + 8000)
+                {
+                    // Hueco largo: el portátil estuvo suspendido. Esperamos a que Windows y Acer terminen de
+                    // despertar antes de volver a llamar a WMI (igual que Coolant).
+                    Log("vigilante: reanudación detectada; espera de 8 s");
+                    if (parent!.WaitForExit(8000)) parentGone = true;
+                    lastBeat = DateTime.UtcNow;
+                }
 
-                (FanMode Cpu, FanMode Gpu) modes;
-                SensorSnapshot? s = null;
+                var now = DateTime.UtcNow;
+                if (heartbeat.WaitOne(0)) lastBeat = now;
+                bool stale = (now - lastBeat).TotalMilliseconds > StaleMs;
+                if (!parentGone && !stale && (now - lastCheck).TotalMilliseconds < CheckEveryMs) continue;
+                lastCheck = now;
+
+                bool manual;
                 try
                 {
-                    modes = wmi.GetFanModes();
-                    if (!parentGone) s = wmi.ReadAll();
+                    var modes = wmi.GetFanModes();
+                    manual = modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual;
                 }
                 catch (Exception ex)
                 {
@@ -54,8 +74,6 @@ public static class FanWatchdog
                     continue;
                 }
 
-                bool manual = modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual;
-
                 if (parentGone)
                 {
                     if (manual) TryRestore(wmi, "Coolant se cerró con los ventiladores en manual");
@@ -63,14 +81,14 @@ public static class FanWatchdog
                     return 0;
                 }
 
-                if (manual && s is { } snap &&
-                    ((snap.CpuTemp ?? 0) >= FanGuard.MaxCpuTempManual || (snap.GpuTemp ?? 0) >= FanGuard.MaxGpuTempManual))
+                if (stale && manual)
                 {
-                    TryRestore(wmi, $"temperatura alta (CPU {snap.CpuTemp} °C, GPU {snap.GpuTemp} °C)");
+                    // Coolant sigue vivo pero no late (colgado): nadie aplica la curva ni mira la temperatura.
+                    TryRestore(wmi, $"Coolant no responde desde hace {(now - lastBeat).TotalSeconds:F0} s");
                 }
 
-                idleMs = manual ? 0 : idleMs + PollMs;
-                if (idleMs >= IdleExitMs)
+                autoSince = manual ? null : autoSince ?? now;
+                if (autoSince is { } since && (now - since).TotalMilliseconds >= IdleExitMs)
                 {
                     Log("vigilante: 30 s en automático; fin");
                     return 0;
@@ -78,6 +96,11 @@ public static class FanWatchdog
             }
         }
     }
+
+    /// <summary>Coolant lo activa en cada lectura; el vigilante lo usa para saber si Coolant sigue respondiendo.</summary>
+    public const string HeartbeatName = @"Local\Coolant.Heartbeat";
+    private const int StaleMs = 15_000;
+    private const int CheckEveryMs = 10_000;
 
     private static void TryRestore(AcerWmi wmi, string reason)
     {
@@ -127,13 +150,33 @@ public static class FanWatchdog
     public static string LogPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "coolant.log");
 
+    private static bool? _bomChecked;
+
+    private static bool HasUtf8Bom(string path)
+    {
+        if (_bomChecked is bool known) return known; // se mira una vez por proceso
+        try
+        {
+            using var f = File.OpenRead(path);
+            Span<byte> b = stackalloc byte[3];
+            _bomChecked = f.Read(b) == 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF;
+        }
+        catch (IOException) { _bomChecked = true; }
+        return _bomChecked.Value;
+    }
+
     public static void Log(string line)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
             var info = new FileInfo(LogPath);
-            if (info.Exists && info.Length > 256 * 1024) info.Delete(); // que no crezca sin límite
+            // Se borra si crece demasiado, o si es un registro viejo sin BOM (se vería con las tildes rotas).
+            if (info.Exists && (info.Length > 256 * 1024 || !HasUtf8Bom(LogPath)))
+            {
+                info.Delete();
+                _bomChecked = true; // el archivo nuevo se crea con BOM
+            }
             // UTF-8 con BOM (solo se escribe al crear el archivo): Get-Content de Windows PowerShell 5.1
             // lee sin BOM como ANSI y muestra las tildes rotas.
             File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{Environment.ProcessId}] {line}{Environment.NewLine}",

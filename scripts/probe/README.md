@@ -11,6 +11,7 @@ Ninguno de estos scripts cambia nada del hardware: no llaman a métodos `Set*`, 
 | `08-sondear-tabla-ventiladores.ps1` | Firma de `Get/SetGamingFanTable` (sin invocar el `Set`) y `GetGamingFanTable` con varias entradas. | Sí |
 | `11-escuchar-tecla-nitro.ps1` | Escucha 25 s los eventos WMI de Acer y, del teclado, solo las teclas con código virtual 0xFF (la de NitroSense). No bloquea nada ni registra lo que escribes. | Sí |
 | `12-registrar-curva-fabrica.ps1` | Registra cada 2 s temperaturas, RPM, perfil, modo de ventiladores, carga de CPU y enchufe en un CSV, y resume la curva de fábrica (RPM por tramo de 5 °C). Pasos en [docs/curvas.md](../../docs/curvas.md). | Sí |
+| `14-vigilar-nitrosense.ps1` | Cada 2 s lee perfil, modo de ventiladores, límite de carga, enchufe y si NitroSense/Coolant están abiertos; apunta cada cambio y los huecos por suspensión. | Sí |
 
 ## Cómo correrlos
 
