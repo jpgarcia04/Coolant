@@ -77,7 +77,7 @@ dotnet run -c Release
   - JP desactivó la tarea `NitroSenseLauncher` (respaldo XML en su equipo; revertir con `Enable-ScheduledTask -TaskName NitroSenseLauncher`), reinició el servicio WLAN (de 7,2 GB a 5 MB, lecturas de disco a ~0) y reinició el equipo. Después, 25 min con Coolant abierto y cerrado **sin un solo tirón**.
   - Pendiente: vigilar `wlanext.exe` (si vuelve a crecer, quitar o actualizar PROSet); actualizar el software de Acer; poner los servicios de Acer en manual solo cuando JP deje NitroSense del todo (decisión suya).
   - El registro viejo sin BOM se borra solo la primera vez, para que las tildes salgan bien.
-- 2026-12-08: **rediseño de la interfaz, maqueta**. Propuesta visual completa en [diseno.md](diseno.md) y maqueta interactiva en `design/prototipo/index.html` (abrir en el navegador, datos simulados). Identidad propia: acento que sigue a la temperatura (azul hielo → ámbar → rojo brasa), logo de gota con turbina, animación de arranque, núcleo circular CPU/GPU, editor de curvas arrastrable, panel de supervisión fijo. **No se ha tocado la app**: pendiente del OK de JP al diseño y de decidir si se pasa la ventana a WPF (recomendado; ver diseno.md).
+- 2026-12-08: **rediseño de la interfaz, maqueta**. Propuesta visual completa en [diseno.md](diseno.md) y maqueta interactiva en `design/prototipo/index.html` (abrir en el navegador, datos simulados). Identidad propia: acento que sigue a la temperatura (azul hielo → ámbar → rojo brasa), logo de gota con turbina, animación de arranque, núcleo circular CPU/GPU, editor de curvas arrastrable, panel de supervisión fijo. JP aprobó el aspecto (pidió CPU y GPU al mismo nivel, uso y RAM en Inicio: hecho en la v2). **No se ha tocado la app.** Antes de pasar a WPF hay que medir: banco de pruebas en `tools/banco-ui/` (`.\tools\banco-ui\medir.ps1`, sin hardware, sin admin, ~3 min). Pendiente de que JP lo corra y pegue la tabla. Compila sin errores en el entorno de Claude; sin probar en Windows.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
@@ -87,7 +87,7 @@ dotnet run -c Release
 3. Probar las curvas en el portátil y ajustar los preajustes con medidas reales (ruido y temperaturas). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
 4. Tecla Nitro: hecho (Fn+Win sigue funcionando con el gancho activo, probado por JP).
 5. Hacer configurable el atajo (ahora fijo en el código).
-6. Rediseño de la interfaz: JP revisa la maqueta (`design/prototipo/`). Con su OK, decidir WPF frente a WinForms y llevarla a la app midiendo RAM y arranque.
+6. Rediseño de la interfaz: maqueta aprobada (`design/prototipo/`). Siguiente: JP corre `tools/banco-ui/medir.ps1` y, con los números, se decide WPF, WinForms + SkiaSharp o seguir como está. JP valora mucho el arranque rápido y la poca RAM.
 
 ## Decisiones
 
