@@ -75,9 +75,11 @@ Name: "{autoprograms}\Coolant"; Filename: "{app}\Coolant.exe"
 Name: "{autodesktop}\Coolant"; Filename: "{app}\Coolant.exe"; Tasks: desktopicon
 
 [Run]
+; Coolant pide administrador (manifiesto). Las entradas postinstall corren por defecto como el usuario sin elevar
+; (error 740), así que la de abrirlo va con runascurrentuser, como el instalador.
 Filename: "{app}\Coolant.exe"; Parameters: "--autostart on"; Tasks: autostart; Flags: runhidden waituntilterminated
 Filename: "{app}\Coolant.exe"; Parameters: "--autostart off"; Tasks: not autostart; Flags: runhidden waituntilterminated
-Filename: "{app}\Coolant.exe"; Description: "{cm:Launch}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Coolant.exe"; Description: "{cm:Launch}"; Flags: postinstall nowait skipifsilent runascurrentuser
 
 [UninstallRun]
 Filename: "{app}\Coolant.exe"; Parameters: "--exit"; RunOnceId: "CoolantExit"; Flags: runhidden waituntilterminated
