@@ -24,6 +24,8 @@ AppSupportURL=https://github.com/jpgarcia04/Coolant/issues
 DefaultDirName={autopf}\Coolant
 DisableProgramGroupPage=yes
 DisableDirPage=auto
+; Instalar encima de una copia hecha con dotnet publish es lo normal: sin el aviso de "la carpeta ya existe".
+DirExistsWarning=no
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
