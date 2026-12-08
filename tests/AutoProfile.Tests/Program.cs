@@ -92,8 +92,33 @@ static class T {
     // 13. Observe con la ventana abierta
     cur = P.Balanced; e = New(FC);
     e.Tick(Procs("fc26"), noCpu, t0); e.Tick(Procs("fc26"), noCpu, t0.AddSeconds(20));
-    Check(e.Observe(P.Performance) == null, "observar el mismo perfil no hace nada");
-    Check(e.Observe(P.Quiet) != null && e.Session!.Overridden, "observar otro perfil = anulada");
+    Check(e.Observe(P.Performance, t0.AddSeconds(30)) == null, "observar el mismo perfil no hace nada");
+    Check(e.Observe(P.Quiet, t0.AddSeconds(32)) != null && e.Session!.Overridden, "observar otro perfil = anulada");
+    // 13b. suspensión: el servicio de Acer deja Equilibrado al despertar (caso real del 2026-12-08)
+    cur = P.Balanced; e = New(FC);
+    e.Tick(Procs("fc26"), noCpu, t0); e.Tick(Procs("fc26"), noCpu, t0.AddSeconds(20)); // Rendimiento
+    e.ResumedFromSleep(t0.AddSeconds(60)); cur = P.Balanced; // lo pisa al despertar
+    ev = e.Observe(P.Balanced, t0.AddSeconds(68)); // ventana abierta
+    Check(ev != null && !e.Session!.Overridden, "tras suspensión no cuenta como manual: " + ev?.Message);
+    for (int s = 70; s <= 90; s += 10) ev = e.Tick(Procs("fc26"), noCpu, t0.AddSeconds(s)) ?? ev;
+    Check(cur == P.Performance && e.Session!.Previous == P.Balanced, "reaplica la regla tras despertar (sin esperar 2 min): " + ev?.Message);
+    for (int s = 100; s <= 300; s += 10) e.Tick(Procs("x"), noCpu, t0.AddSeconds(s));
+    Check(cur == P.Balanced, "y al cerrar vuelve al de antes");
+    // 13c. igual con la ventana cerrada (sin Observe): se lee el perfil una vez en Tick
+    cur = P.Balanced; e = New(FC);
+    e.Tick(Procs("fc26"), noCpu, t0); e.Tick(Procs("fc26"), noCpu, t0.AddSeconds(20));
+    e.ResumedFromSleep(t0.AddSeconds(60)); cur = P.Balanced;
+    for (int s = 70; s <= 100; s += 10) e.Tick(Procs("fc26"), noCpu, t0.AddSeconds(s));
+    Check(cur == P.Performance, "ventana cerrada: reaplica tras despertar");
+    // 13d. pasada la gracia, un cambio sí es manual
+    e.Tick(Procs("fc26"), noCpu, t0.AddSeconds(200)); 
+    Check(e.Observe(P.Quiet, t0.AddSeconds(200)) != null && e.Session!.Overridden, "fuera de la gracia vuelve a contar como manual");
+    // 13e. se cerró el juego durante la suspensión y el firmware dejó otro perfil: vuelve al de antes
+    cur = P.Quiet; e = New(FC);
+    e.Tick(Procs("fc26"), noCpu, t0); e.Tick(Procs("fc26"), noCpu, t0.AddSeconds(20));
+    e.ResumedFromSleep(t0.AddSeconds(200)); cur = P.Balanced;
+    for (int s = 210; s <= 280; s += 10) e.Tick(Procs("x"), noCpu, t0.AddSeconds(s));
+    Check(cur == P.Quiet && e.Session == null, "juego cerrado durmiendo: vuelve al de antes");
     // 14. firmware rechaza
     cur = P.Balanced; var e2 = new AutoProfile(() => cur, _ => false, 10) { Rules = new[]{FC} };
     e2.Tick(Procs("fc26"), noCpu, t0); ev = e2.Tick(Procs("fc26"), noCpu, t0.AddSeconds(20));

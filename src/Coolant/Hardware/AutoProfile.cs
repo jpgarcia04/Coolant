@@ -55,6 +55,13 @@ public sealed class AutoProfile
     private readonly Dictionary<string, DateTime> _seen = new();       // regla → desde cuándo coincide sin cortes
     private readonly Dictionary<int, TimeSpan> _lastCpu = new();      // pid → tiempo de CPU en la lectura anterior
     private DateTime? _lastTick, _goneSince, _lastChange;
+    // Tras una suspensión, el firmware o el servicio de Acer pueden dejar otro perfil (visto el 2026-12-08: Rendimiento
+    // puesto por la regla → Equilibrado al abrir la tapa). Eso no es un cambio manual: se vuelve a aplicar la regla.
+    // Durante SleepGrace tras despertar, un perfil distinto no cuenta como manual (el servicio puede tardar en pisarlo).
+    public static readonly TimeSpan SleepGrace = TimeSpan.FromSeconds(90);
+    private DateTime? _graceUntil;
+    private bool _reapply;
+    private DateTime? _observedAt; // última lectura del perfil con la ventana abierta (para no repetirla en Tick)
 
     public IReadOnlyList<AppRule> Rules { get; set; } = [];
     public AutoProfileSession? Session { get; private set; }
@@ -89,6 +96,32 @@ public sealed class AutoProfile
         _goneSince = null;
     }
 
+    /// <summary>
+    /// Vuelta de la suspensión: el próximo perfil distinto que se lea no cuenta como cambio manual, y si la regla sigue
+    /// en marcha se vuelve a aplicar (sin esperar los 2 min entre cambios).
+    /// </summary>
+    public void ResumedFromSleep(DateTime now)
+    {
+        Pause();
+        _graceUntil = Session is { Overridden: false } ? now + SleepGrace : null;
+    }
+
+    private bool InGrace(DateTime now)
+    {
+        if (_graceUntil is DateTime g && now < g) return true;
+        _graceUntil = null;
+        return false;
+    }
+
+    /// <summary>Tras la suspensión: si el perfil ya no es el de la regla, se apunta como el actual para volver a aplicarla.</summary>
+    private Event? AfterSleep(PerformanceProfile current)
+    {
+        if (Session is not { Overridden: false } s || current == s.Applied) return null;
+        Session = s with { Applied = current };
+        _reapply = true;
+        return new Event($"tras la suspensión el perfil volvió a {current} (no fue a mano); vuelvo a aplicar {s.Rule} si sigue en marcha");
+    }
+
     /// <summary>JP cambió el perfil a mano desde Coolant.</summary>
     public Event? ManualChange(PerformanceProfile profile)
     {
@@ -98,9 +131,12 @@ public sealed class AutoProfile
     }
 
     /// <summary>Perfil leído en una lectura normal (ventana abierta): si no es el que puso la regla, alguien lo cambió.</summary>
-    public Event? Observe(PerformanceProfile? profile)
+    public Event? Observe(PerformanceProfile? profile, DateTime now)
     {
-        if (profile is not PerformanceProfile p || Session is not { Overridden: false } s || p == s.Applied) return null;
+        if (profile is not PerformanceProfile p) return null;
+        _observedAt = now;
+        if (InGrace(now)) return AfterSleep(p);
+        if (Session is not { Overridden: false } s || p == s.Applied) return null;
         Session = s with { Overridden = true };
         return new Event($"el perfil cambió fuera de la regla {s.Rule} (ahora {p}): no lo toco hasta que se cierre");
     }
@@ -145,13 +181,25 @@ public sealed class AutoProfile
         if (candidate is not null)
         {
             _goneSince = null;
+            Event? sleepEvent = null;
+            if (InGrace(now) && Session is { Overridden: false } ss && ss.Applied == candidate.Profile
+                && (_observedAt is not DateTime oa || now - oa > TimeSpan.FromSeconds(15)))
+            {
+                // Con la ventana cerrada no se lee el perfil en cada lectura: se lee una vez aquí.
+                PerformanceProfile? now0;
+                try { now0 = _getProfile(); }
+                catch (Exception) { now0 = null; }
+                if (now0 is PerformanceProfile cur) sleepEvent = AfterSleep(cur);
+            }
             if (Session is { } s && (s.Overridden || s.Applied == candidate.Profile))
             {
                 if (s.Rule != candidate.Name) Session = s with { Rule = candidate.Name };
-                return null;
+                return sleepEvent;
             }
-            if (!canChange) return null;
-            return Apply(candidate, now);
+            if (!canChange && !_reapply) return sleepEvent;
+            _reapply = false;
+            var applied = Apply(candidate, now);
+            return sleepEvent is null ? applied : applied is null ? sleepEvent : applied with { Message = sleepEvent.Message + "; " + applied.Message };
         }
 
         if (Session is null) return null;
@@ -161,7 +209,7 @@ public sealed class AutoProfile
         var ended = Session;
         Session = null;
         _goneSince = null;
-        var ev = Restore(ended, $"{ended.Rule} cerrado");
+        var ev = Restore(ended, $"{ended.Rule} cerrado", ignoreMismatch: InGrace(now));
         if (ev is { Warning: false } && !ended.Overridden && ended.Previous != ended.Applied) _lastChange = now;
         return ev;
     }
@@ -223,15 +271,17 @@ public sealed class AutoProfile
         return new Event($"perfil auto: {rule.Name} en marcha → {rule.Profile} (antes {previous})");
     }
 
-    private Event? Restore(AutoProfileSession s, string why)
+    /// <param name="ignoreMismatch">Recién despertado: el perfil pudo cambiarlo el firmware, no JP; se vuelve igual al de antes.</param>
+    private Event? Restore(AutoProfileSession s, string why, bool ignoreMismatch = false)
     {
         if (s.Overridden) return new Event($"perfil auto: {why}; el perfil se cambió a mano, lo dejo como está");
-        if (s.Previous == s.Applied) return null;
+        if (s.Previous == s.Applied && !ignoreMismatch) return null;
         PerformanceProfile? current;
         try { current = _getProfile(); }
         catch (Exception) { current = null; }
         if (current is null) return new Event($"perfil auto: {why}; no se pudo leer el perfil, no lo toco", Warning: true);
-        if (current != s.Applied) return new Event($"perfil auto: {why}; el perfil ya no es {s.Applied} (es {current}), lo dejo");
+        if (current == s.Previous) return null;
+        if (current != s.Applied && !ignoreMismatch) return new Event($"perfil auto: {why}; el perfil ya no es {s.Applied} (es {current}), lo dejo");
         bool ok;
         try { ok = _setProfile(s.Previous); }
         catch (Exception) { ok = false; }

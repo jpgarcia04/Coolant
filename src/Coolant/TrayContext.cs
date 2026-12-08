@@ -251,6 +251,7 @@ internal sealed class TrayContext : ApplicationContext
         if (_suspended)
         {
             _suspended = false;
+            _autoProfile.ResumedFromSleep(DateTime.Now);
             _ecHang.ResetTimers(); // los intervalos de antes de dormir no cuentan como seguidos
             _cpuLoad.Sample();
             _timer.Start();
@@ -597,7 +598,7 @@ internal sealed class TrayContext : ApplicationContext
         try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
         catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
 
-        if (_settings.AutoProfileEnabled && _autoProfile.Observe(s.Profile) is { } changed)
+        if (_settings.AutoProfileEnabled && _autoProfile.Observe(s.Profile, DateTime.Now) is { } changed)
         {
             FanWatchdog.Log($"coolant: perfil auto: {changed.Message}");
             OnAutoProfileEvent(null);
