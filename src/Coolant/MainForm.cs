@@ -36,7 +36,8 @@ internal sealed class MainForm : Form
     // y así caben los medidores y los módulos (monitor vertical). El aviso del EC va en una franja aparte.
     private const int RailMinWidth = 1300;
     private readonly Panel _homePage;
-    private readonly System.Windows.Forms.Timer _frames = new() { Interval = 33 };
+    // 15 ms ≈ 60 fps (como la animación de arranque, medida a 60 fps). Antes 33 ms (~30 fps); el movimiento va por tiempo (dt), no por fotograma.
+    private readonly System.Windows.Forms.Timer _frames = new() { Interval = 15 };
     private readonly System.Windows.Forms.Timer _speedDebounce = new() { Interval = 300 };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Queue<double> _cpuHist = new(), _gpuHist = new();

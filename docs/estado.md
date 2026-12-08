@@ -92,6 +92,7 @@ dotnet run -c Release
   - Arreglo: durante 90 s tras despertar, un perfil distinto no cuenta como manual. Si la regla sigue en marcha, se vuelve a aplicar sin esperar los 2 min entre cambios (con la ventana cerrada se lee el perfil una vez por lectura durante esa ventana de 90 s). Si la app se cerró durante la suspensión, vuelve al perfil de antes aunque el firmware haya dejado otro. Pendiente de probar en el portátil.
   - Lógica probada con 34 casos en el entorno de Claude (`tests/AutoProfile.Tests`, `dotnet run --project tests\AutoProfile.Tests`): tiempos, picos cortos, cambio manual, cambio fuera de Coolant, suspensión, desactivar, límite de 2 min, dos reglas, prioridad, uso mínimo, pausa, sesión retomada, rechazo del firmware y lector del JSON. La app compila sin avisos. **Sin probar en Windows** (ni la ventana ni el recorrido de procesos).
   - Limitaciones: el uso mínimo es solo de CPU (una carga que va casi entera en la GPU, como Ollama con el modelo en VRAM, gasta poca CPU: poner un umbral bajo o 0); los nombres de proceso de Ollama cambian según la versión (por eso `ollama*`).
+- 2026-12-08: turbinas y gota del Inicio a ~60 fps (temporizador de 33 a 15 ms, como la animación de arranque). Pedido por JP. Falta medir en el portátil el uso de CPU de Coolant con la ventana abierta (antes ~1,2 %).
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
 ## Pendiente
