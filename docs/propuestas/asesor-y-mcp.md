@@ -2,6 +2,18 @@
 
 Revisión crítica antes de escribir código. Fecha: 2026-12-08. Nada de esto está implementado.
 
+## Decisión de JP (2026-12-08)
+
+Tras leer la revisión, JP prefirió quedarse solo con lo que aporta más por menos trabajo:
+
+- **Sí, después de la 1.0:**
+  1. **Perfil por app con reglas que pone JP** (sin aprendizaje): "al abrir X → perfil Y; al cerrarla, vuelve al anterior". Diseño en 1.5, apartado "Aplicar automáticamente" (aplica tras ≥ 20 s, vuelve 60 s después, como mucho un cambio cada 2 min, no pisa un cambio manual, quieto con NitroSense abierto o en suspensión, todo en `coolant.log`). Usa el `SetGamingMiscSetting(0x0B)` ya probado, pero el patrón (cambiar sin que JP pulse nada) es nuevo: **necesita su OK explícito y una prueba antes de activarlo**. Detección por nombre de proceso (con los alias de 1.2 para Ollama, Docker, etc.).
+  2. **MCP fase 1** (apartados 2.1 y 2.2): `coolant-mcp.exe` por stdio + named pipe, lectura de sensores, perfil y batería; acciones de perfil y batería 80/100 con confirmación y límite dentro de Coolant. Sin nombres de proceso por defecto.
+- **Descartado:** aprendizaje y recomendaciones automáticas, grabadora, prueba A/B, PresentMon y ODR. El análisis de abajo se conserva por si algún día se retoma (por ejemplo, la "caja negra").
+- **Aprobado por JP, por si hace falta:** leer las RPM cada 10 s con la ventana cerrada. Hoy no lo necesita nada (era para la grabadora); si una función futura lo usa, hay que reflejarlo en AGENTS.md y medirlo en `coolant.log`.
+
+El resto del documento es la revisión original.
+
 ## Resumen
 
 Las dos ideas encajan con Coolant y son viables sin driver de kernel, pero hay cosas mal planteadas:
