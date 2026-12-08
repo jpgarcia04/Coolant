@@ -7,6 +7,8 @@ namespace Coolant.UI;
 internal sealed class HomeState
 {
     public double? CpuTemp, GpuTemp, CpuUse, GpuUse;
+    /// <summary>La GPU NVIDIA está apagada para ahorrar (el firmware da 0 °C): se muestra "Reposo".</summary>
+    public bool GpuAsleep;
     public double CpuRpm, GpuRpm, Ram, RamUsedGb, RamTotalGb;
 }
 
@@ -159,7 +161,7 @@ internal sealed class HeroView : Control
         g.Clear(Color.Transparent);
         Gfx.HighQuality(g);
         DrawGaugeData(g, _cpuR, "CPU", _sim.CpuTemp is null ? null : _vCpu, _sim.CpuUse is null ? null : _vCu, _vCr, FanGuard.MaxCpuTempManual);
-        DrawGaugeData(g, _gpuR, "GPU", _sim.GpuTemp is null ? null : _vGpu, _sim.GpuUse is null ? null : _vGu, _vGr, FanGuard.MaxGpuTempManual);
+        DrawGaugeData(g, _gpuR, "GPU", _sim.GpuTemp is null ? null : _vGpu, _sim.GpuUse is null ? null : _vGu, _vGr, FanGuard.MaxGpuTempManual, _sim.GpuAsleep);
         using var fl = Gfx.F(Gfx.Ui, 12.7f, FontStyle.Bold); using var fv = Gfx.F(Gfx.Display, 33.3f); using var fs = Gfx.F(Gfx.Ui, 12.7f);
         var hs = g.Save();
         g.TranslateTransform(_hubR.X, _hubR.Y); g.ScaleTransform(Gfx.K, Gfx.K);
@@ -169,7 +171,7 @@ internal sealed class HeroView : Control
         g.Restore(hs);
     }
 
-    private static void DrawGaugeData(Graphics g, RectangleF r, string label, double? temp, double? usage, double rpm, double limit)
+    private static void DrawGaugeData(Graphics g, RectangleF r, string label, double? temp, double? usage, double rpm, double limit, bool asleep = false)
     {
         double t = temp ?? 30, use = usage ?? 0;
         var st = g.Save();
@@ -199,11 +201,20 @@ internal sealed class HeroView : Control
         using var fl = Gfx.F(Gfx.Display, 18.7f); using var fb = Gfx.F(Gfx.Display, 93.3f); using var fu = Gfx.F(Gfx.Display, 22.7f);
         using var fuse = Gfx.F(Gfx.Ui, 16.7f); using var fr = Gfx.F(Gfx.Display, 20.0f); using var frl = Gfx.F(Gfx.Ui, 12.7f);
         Gfx.Center(g, label, fl, Gfx.Text, 200, 104);
-        string big = temp is null ? "–" : Math.Round(t).ToString();
-        var bs = g.MeasureString(big, fb, PointF.Empty, StringFormat.GenericTypographic);
-        using (var tb = new SolidBrush(Gfx.Text)) g.DrawString(big, fb, tb, 200 - bs.Width / 2 - 10, 130, StringFormat.GenericTypographic);
-        using (var mb = new SolidBrush(Gfx.Muted)) g.DrawString("°C", fu, mb, 200 + bs.Width / 2 - 4, 140, StringFormat.GenericTypographic);
-        Gfx.Center(g, usage is null ? "Uso –" : $"Uso {Math.Round(use)} %", fuse, Gfx.Muted, 200, 246);
+        if (asleep)
+        {
+            using var fz = Gfx.F(Gfx.Display, 40f);
+            Gfx.Center(g, "Reposo", fz, Gfx.Muted, 200, 160);
+            Gfx.Center(g, "apagada para ahorrar", fuse, Gfx.Dim, 200, 246);
+        }
+        else
+        {
+            string big = temp is null ? "–" : Math.Round(t).ToString();
+            var bs = g.MeasureString(big, fb, PointF.Empty, StringFormat.GenericTypographic);
+            using (var tb = new SolidBrush(Gfx.Text)) g.DrawString(big, fb, tb, 200 - bs.Width / 2 - 10, 130, StringFormat.GenericTypographic);
+            using (var mb = new SolidBrush(Gfx.Muted)) g.DrawString("°C", fu, mb, 200 + bs.Width / 2 - 4, 140, StringFormat.GenericTypographic);
+            Gfx.Center(g, usage is null ? "Uso –" : $"Uso {Math.Round(use)} %", fuse, Gfx.Muted, 200, 246);
+        }
         Gfx.Center(g, Math.Round(rpm).ToString("N0"), fr, Gfx.Text, 200, 316);
         Gfx.Center(g, "rpm del ventilador", frl, Gfx.Dim, 200, 344);
         g.Restore(st);

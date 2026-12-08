@@ -124,7 +124,8 @@ internal sealed class TrayContext : ApplicationContext
         ShowBatteryLimit(limit);
         Refresh();
         if (showWindow) ShowForm(); else UpdateInterval();
-        _form.SetStartupTime(startup.Elapsed);
+        // Al arrancar con Windows (--tray) el tiempo incluye la espera a que WMI esté listo: no es el arranque real.
+        if (showWindow) _form.SetStartupTime(startup.Elapsed);
         _timer.Start();
 
         _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();

@@ -110,6 +110,7 @@ internal sealed class MainForm : Form
 
     // ── Estado que llega de TrayContext ───────────────────────────────────────────
 
+    /// <summary>Tiempo de arranque hasta la ventana. No se llama al arrancar en la bandeja con Windows (ahí incluye la espera a WMI).</summary>
     public void SetStartupTime(TimeSpan t) => _startup = t;
 
     /// <summary>Refleja el estado manual/auto sin disparar eventos (por ejemplo, tras una vuelta a auto por temperatura).</summary>
@@ -143,7 +144,9 @@ internal sealed class MainForm : Form
         _stats.Sample();
 
         _home.CpuTemp = s.CpuTemp;
-        _home.GpuTemp = s.GpuTemp;
+        // Con la NVIDIA apagada (Optimus), el firmware da 0 °C: no es una temperatura, es "en reposo".
+        _home.GpuAsleep = s.GpuTemp == 0;
+        _home.GpuTemp = _home.GpuAsleep ? null : s.GpuTemp;
         _home.CpuRpm = s.CpuFanRpm ?? 0;
         _home.GpuRpm = s.GpuFanRpm ?? 0;
         _home.CpuUse = _stats.CpuUse;
@@ -153,10 +156,11 @@ internal sealed class MainForm : Form
         _home.RamTotalGb = _stats.RamTotalGb;
 
         if (s.CpuTemp is int ct) Push(_cpuHist, ct);
-        if (s.GpuTemp is int gt) Push(_gpuHist, gt);
+        if (s.GpuTemp is int gt and > 0) Push(_gpuHist, gt); // sin los 0 del reposo, que no son temperatura
 
         using var me = Process.GetCurrentProcess();
-        _selfText = $"Coolant: {me.PrivateMemorySize64 / (1024 * 1024)} MB · arranque {_startup.TotalMilliseconds:F0} ms";
+        _selfText = $"Coolant: {me.PrivateMemorySize64 / (1024 * 1024)} MB" +
+                    (_startup > TimeSpan.Zero ? $" · arranque {_startup.TotalMilliseconds:F0} ms" : "");
 
         _hero.DataChanged();
         _rail.Invalidate();
@@ -297,7 +301,7 @@ internal sealed class MainForm : Form
         }
         var s = _s;
         Row("CPU", $"{TrayContext.Fmt(s?.CpuTemp)} °C"); Spark(_cpuHist, y + 32); y += 78;
-        Row("GPU", $"{TrayContext.Fmt(s?.GpuTemp)} °C"); Spark(_gpuHist, y + 32); y += 82;
+        Row("GPU", s?.GpuTemp == 0 ? "Reposo" : $"{TrayContext.Fmt(s?.GpuTemp)} °C"); Spark(_gpuHist, y + 32); y += 82;
         var power = SystemInformation.PowerStatus;
         string battery = power.BatteryLifePercent is >= 0 and <= 1 ? $"{Math.Round(power.BatteryLifePercent * 100)} %" : "–";
         foreach (var (n, v) in new[]
