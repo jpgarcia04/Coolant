@@ -181,6 +181,8 @@ internal sealed class DrawnHomeForm : Form
             _cpuHist.Enqueue(_sim.Cpu); _gpuHist.Enqueue(_sim.Gpu);
             if (_cpuHist.Count > 60) { _cpuHist.Dequeue(); _gpuHist.Dequeue(); }
             _hero.DataChanged(); _rail.Invalidate(); };
+        // Historial lleno desde el principio, para que las gráficas ocupen todo el ancho
+        for (int i = 0; i < 60; i++) { _cpuHist.Enqueue(_sim.Cpu); _gpuHist.Enqueue(_sim.Gpu); }
         _data.Start();
         _frames.Tick += (_, _) =>
         {
