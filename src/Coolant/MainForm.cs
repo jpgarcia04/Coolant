@@ -27,7 +27,12 @@ internal sealed class MainForm : Form
     private enum Page { Home, Fans }
 
     private readonly (PerformanceProfile Profile, string Name)[] _profiles;
-    private readonly IReadOnlyList<CurveSet> _curves;
+    private readonly List<CurveSet> _curves;
+    // Editor de curvas: qué curva se edita (CPU o GPU) y, mientras se arrastra un punto, el borrador de la personalizada.
+    private bool _editGpu;
+    private List<(int Temp, int Percent)>? _draftCpu, _draftGpu;
+    private int _dragIndex = -1;
+    private PointF _dragOrigin;
     private readonly bool _batterySupported;
     private readonly HomeState _home = new();
     private readonly HeroView _hero;
@@ -39,6 +44,9 @@ internal sealed class MainForm : Form
     // 15 ms ≈ 60 fps (como la animación de arranque, medida a 60 fps). Antes 33 ms (~30 fps); el movimiento va por tiempo (dt), no por fotograma.
     private readonly System.Windows.Forms.Timer _frames = new() { Interval = 15 };
     private readonly System.Windows.Forms.Timer _speedDebounce = new() { Interval = 300 };
+    // Uso de CPU/GPU y RAM una vez por segundo, como el Administrador de tareas (solo Windows, sin WMI). Las
+    // temperaturas y RPM siguen llegando cada 2 s de TrayContext: el firmware no se consulta más.
+    private readonly System.Windows.Forms.Timer _statsTick = new() { Interval = 1000 };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Queue<double> _cpuHist = new(), _gpuHist = new();
     private const int HistoryLength = 60; // 2 min a una lectura cada 2 s
@@ -61,6 +69,7 @@ internal sealed class MainForm : Form
     public event Action<PerformanceProfile>? ProfileRequested;
     public event Action<bool, int>? FanRequested; // (manual, porcentaje)
     public event Action<string>? CurveRequested; // nombre de la curva
+    public event Action<CurveSet>? CurveEdited; // curva personalizada, al soltar un punto del editor
     public event Action<bool>? BatteryLimitRequested; // true = límite 80 %
     public event Action? SuggestionApplied;   // sugerencia de perfil: aplicar (lo decide JP)
     public event Action? SuggestionDismissed; // sugerencia de perfil: esconder un rato
@@ -70,7 +79,7 @@ internal sealed class MainForm : Form
     public MainForm(byte supportedProfiles, bool batterySupported, IReadOnlyList<CurveSet> curves)
     {
         _profiles = AllProfiles.Where(p => (supportedProfiles & (1 << (int)p.Profile)) != 0).ToArray();
-        _curves = curves;
+        _curves = curves.ToList();
         _batterySupported = batterySupported;
         _curveName = curves.FirstOrDefault(c => c.Name == "Equilibrada")?.Name ?? curves.FirstOrDefault()?.Name;
 
@@ -111,6 +120,7 @@ internal sealed class MainForm : Form
             _speedDebounce.Stop();
             if (_fanMode == FanUiMode.Manual) FanRequested?.Invoke(true, _manualPercent);
         };
+        _statsTick.Tick += (_, _) => SampleStats();
         VisibleChanged += (_, _) => OnVisibilityChanged();
         Resize += (_, _) =>
         {
@@ -134,6 +144,21 @@ internal sealed class MainForm : Form
     {
         _fanMode = mode;
         if (mode != FanUiMode.Curve) _curveInfo = "";
+        InvalidateControls();
+    }
+
+    /// <summary>Velocidad manual recordada (settings.json), sin aplicar nada.</summary>
+    public void SetManualPercent(int percent)
+    {
+        _manualPercent = Math.Clamp(percent, AcerWmi.MinManualFanPercent, 100);
+        InvalidateControls();
+    }
+
+    /// <summary>Curva seleccionada (recordada o recuperada), sin aplicar nada. Se ignora si no existe.</summary>
+    public void SetCurveName(string name)
+    {
+        if (_curves.All(c => c.Name != name)) return;
+        _curveName = name;
         InvalidateControls();
     }
 
@@ -170,8 +195,7 @@ internal sealed class MainForm : Form
     {
         _s = s;
         _profile = s.Profile ?? _profile;
-        _stats ??= new SystemStats();
-        _stats.Sample();
+        if (_stats is null) SampleStats(); // la primera vez; después va con su propio temporizador de 1 s
 
         _home.CpuTemp = s.CpuTemp;
         // Con la NVIDIA apagada (Optimus), el firmware da 0 °C: no es una temperatura, es "en reposo".
@@ -179,11 +203,6 @@ internal sealed class MainForm : Form
         _home.GpuTemp = _home.GpuAsleep ? null : s.GpuTemp;
         _home.CpuRpm = s.CpuFanRpm ?? 0;
         _home.GpuRpm = s.GpuFanRpm ?? 0;
-        _home.CpuUse = _stats.CpuUse;
-        _home.GpuUse = _stats.GpuUse;
-        _home.Ram = _stats.RamUse;
-        _home.RamUsedGb = _stats.RamUsedGb;
-        _home.RamTotalGb = _stats.RamTotalGb;
 
         if (s.CpuTemp is int ct) Push(_cpuHist, ct);
         if (s.GpuTemp is int gt and > 0) Push(_gpuHist, gt); // sin los 0 del reposo, que no son temperatura
@@ -195,6 +214,21 @@ internal sealed class MainForm : Form
         _hero.DataChanged();
         _rail.Invalidate();
         InvalidateControls();
+    }
+
+    /// <summary>Uso de CPU/GPU y RAM de Windows, cada segundo con la ventana visible.</summary>
+    private void SampleStats()
+    {
+        if (!Visible) return;
+        _stats ??= new SystemStats();
+        _stats.Sample();
+        _home.CpuUse = _stats.CpuUse;
+        _home.GpuUse = _stats.GpuUse;
+        _home.Ram = _stats.RamUse;
+        _home.RamUsedGb = _stats.RamUsedGb;
+        _home.RamTotalGb = _stats.RamTotalGb;
+        if (_page == Page.Home) _hero.DataChanged();
+        if (_rail.Visible) _rail.Invalidate();
     }
 
     private static void Push(Queue<double> q, double v)
@@ -214,10 +248,12 @@ internal sealed class MainForm : Form
         if (Visible)
         {
             if (_page == Page.Home) StartFrames();
+            _statsTick.Start();
             return;
         }
         // Oculta: nada se anima, se sueltan los mapas de bits y los contadores de la GPU.
         _frames.Stop();
+        _statsTick.Stop();
         _hero.ReleaseCaches();
         _stats?.Dispose();
         _stats = null;
@@ -582,13 +618,15 @@ internal sealed class MainForm : Form
         if (_s is { } s)
             g.DrawString($"El firmware dice: CPU {FanModeName(s.FanModes.Cpu)} · GPU {FanModeName(s.FanModes.Gpu)}", fs, mb, mode.X + 20, mode.Y + 96);
 
-        // Velocidad manual
-        float colW = (w - 16) / 2, top = mode.Bottom + 16, h = Math.Max(250, r.Height - top - 24);
-        var manual = new RectangleF(m, top, colW, h);
+        // Velocidad manual (columna estrecha) y curvas (ancha: el editor necesita sitio)
+        float top = mode.Bottom + 16, h = Math.Max(300, r.Height - top - 24);
+        float manualW = Math.Max(300, (w - 16) * .38f), curveW = w - 16 - manualW;
+        var manual = new RectangleF(m, top, manualW, h);
         Card(g, manual, "Velocidad manual", ft);
         bool manualOn = _fanMode == FanUiMode.Manual;
         g.DrawString($"{_manualPercent} %", fbig, manualOn ? tb : mb, manual.X + 20, manual.Y + 56);
-        g.DrawString($"≈ CPU {506 + 73 * _manualPercent:N0} rpm · GPU {492 + 67.6 * _manualPercent:N0} rpm", fs, mb, manual.X + 20, manual.Y + 92);
+        g.DrawString(FitText(g, $"≈ CPU {421 + 74.7 * _manualPercent:N0} rpm · GPU {617 + 65.6 * _manualPercent:N0} rpm", fs, manual.Width - 40),
+            fs, mb, manual.X + 20, manual.Y + 92);
         float x0 = manual.X + 30, x1 = manual.Right - 30, sy = manual.Y + 150;
         using (var track = new Pen(Gfx.Track, 8) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawLine(track, x0, sy, x1, sy);
@@ -615,60 +653,233 @@ internal sealed class MainForm : Form
                 _fansPage.Invalidate();
             });
 
-        // Curvas
-        var curve = new RectangleF(m + colW + 16, top, colW, h);
-        Card(g, curve, "Curvas", ft);
-        if (_curves.Count == 0)
-        {
-            g.DrawString("No hay curvas (revisa curvas.json).", fs, mb, curve.X + 20, curve.Y + 56);
-            return;
-        }
-        px = curve.X + 20;
-        float py = curve.Y + 54;
-        foreach (var c in _curves)
-        {
-            float pw = g.MeasureString(c.Name, fp).Width + 20;
-            if (px + pw > curve.Right - 20 && px > curve.X + 20) { px = curve.X + 20; py += 40; }
-            var name = c.Name;
-            px = Pill(g, panel, name, fp, px, py, _curveName == name, () => SelectCurve(name)) + 8;
-        }
-        if (_fanMode == FanUiMode.Curve && _curveInfo.Length > 0)
-            g.DrawString($"Ahora: {_curveInfo}", fs, mb, curve.X + 20, py + 44);
-        if (_curves.FirstOrDefault(c => c.Name == _curveName) is { } set)
-            DrawCurveChart(g, new RectangleF(curve.X + 54, py + 80, curve.Width - 84, curve.Bottom - py - 120), set, fs);
+        DrawCurveCard(g, panel, new RectangleF(manual.Right + 16, top, curveW, h), ft, fp, fs);
     }
 
-    private void DrawCurveChart(Graphics g, RectangleF a, CurveSet set, Font f)
+    /// <summary>Puntos de la curva que se ve: el borrador mientras se arrastra, si no la curva seleccionada.</summary>
+    private (IReadOnlyList<(int Temp, int Percent)> Cpu, IReadOnlyList<(int Temp, int Percent)> Gpu)? ShownCurve()
     {
-        if (a.Height < 60) return;
-        using var grid = new Pen(Gfx.Line);
-        using var mb = new SolidBrush(Gfx.Dim);
-        PointF Pt(int temp, int pct) => new(a.X + (temp - 30) / 70f * a.Width, a.Bottom - pct / 100f * a.Height);
-        for (int t = 30; t <= 100; t += 10)
+        if (_draftCpu is not null && _draftGpu is not null) return (_draftCpu, _draftGpu);
+        return _curves.FirstOrDefault(c => c.Name == _curveName) is { } set ? (set.Cpu.Points, set.Gpu.Points) : null;
+    }
+
+    /// <summary>
+    /// Tarjeta de curvas con el editor arrastrable (como la maqueta de design/prototipo): curvas guardadas, CPU/GPU,
+    /// gráfica con los puntos, la zona donde manda la protección (vuelta a automático) y el punto de trabajo en vivo.
+    /// Arrastrar un punto de cualquier curva crea (o cambia) la "Personalizada"; al soltar se guarda en curvas.json y,
+    /// si los ventiladores están en modo Curva, se aplica.
+    /// </summary>
+    private void DrawCurveCard(Graphics g, DrawnPanel panel, RectangleF card, Font ft, Font fp, Font fs)
+    {
+        Card(g, card, "Curvas", ft);
+        using var tb = new SolidBrush(Gfx.Text);
+        using var mb = new SolidBrush(Gfx.Muted);
+        if (_curves.Count == 0)
         {
-            var p = Pt(t, 0);
-            g.DrawLine(grid, p.X, a.Y, p.X, a.Bottom);
-            if (t % 20 == 10) g.DrawString($"{t}°", f, mb, p.X - 10, a.Bottom + 6);
+            g.DrawString("No hay curvas (revisa curvas.json).", fs, mb, card.X + 20, card.Y + 56);
+            return;
         }
-        foreach (int pct in new[] { 0, 50, 100 })
+
+        // CPU / GPU arriba a la derecha, junto al título
+        float tx = card.Right - 20;
+        foreach (var (label, gpu) in new[] { ("GPU", true), ("CPU", false) })
         {
-            var p = Pt(30, pct);
-            g.DrawLine(grid, a.X, p.Y, a.Right, p.Y);
-            g.DrawString($"{pct}%", f, mb, a.X - 44, p.Y - 9);
+            float pw = g.MeasureString(label, fp).Width + 20;
+            tx -= pw;
+            bool target = gpu;
+            Pill(g, panel, label, fp, tx, card.Y + 12, _editGpu == gpu, () => { _editGpu = target; _fansPage.Invalidate(); });
+            tx -= 8;
         }
-        void Line(FanCurve c, Color color)
+
+        // Curvas guardadas (más la personalizada mientras se crea)
+        var names = _curves.Select(c => c.Name).ToList();
+        if (_draftCpu is not null && !names.Contains(CurveEdit.CustomName)) names.Add(CurveEdit.CustomName);
+        float px = card.X + 20, py = card.Y + 54;
+        foreach (var name in names)
         {
-            var pts = new List<PointF> { Pt(30, c.Evaluate(30)) };
-            pts.AddRange(c.Points.Where(p => p.Temp is > 30 and < 100).Select(p => Pt(p.Temp, p.Percent)));
-            pts.Add(Pt(100, c.Evaluate(100)));
-            using var pen = new Pen(color, 2.4f) { LineJoin = LineJoin.Round };
-            g.DrawLines(pen, pts.ToArray());
+            float pw = g.MeasureString(name, fp).Width + 20;
+            if (px + pw > card.Right - 20 && px > card.X + 20) { px = card.X + 20; py += 40; }
+            var n = name;
+            px = Pill(g, panel, n, fp, px, py, _curveName == n, () => SelectCurve(n)) + 8;
         }
-        Line(set.Gpu, Gfx.Muted);
-        Line(set.Cpu, Accent);
-        using var fl = Gfx.F(Gfx.Ui, 12f, FontStyle.Bold);
-        using (var ab = new SolidBrush(Accent)) g.DrawString("CPU", fl, ab, a.X + 6, a.Y + 4);
-        using (var gb = new SolidBrush(Gfx.Muted)) g.DrawString("GPU", fl, gb, a.X + 44, a.Y + 4);
+
+        if (ShownCurve() is not { } shown) return;
+        var pts = _editGpu ? shown.Gpu : shown.Cpu;
+        var other = _editGpu ? shown.Cpu : shown.Gpu;
+        int limit = _editGpu ? FanGuard.MaxGpuTempManual : FanGuard.MaxCpuTempManual;
+        int? temp = _s is not { } snap ? null : _editGpu ? (snap.GpuTemp is int gt and > 0 ? gt : null) : snap.CpuTemp;
+
+        // Gráfica
+        var a = new RectangleF(card.X + 66, py + 52, card.Width - 66 - 30, card.Bottom - py - 52 - 96);
+        if (a.Height < 80 || a.Width < 160) return;
+        float X(double t) => a.X + (float)((t - CurveEdit.MinTemp) / (CurveEdit.MaxTemp - CurveEdit.MinTemp)) * a.Width;
+        float Y(double p) => a.Bottom - (float)(p / 100) * a.Height;
+        using var fax = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
+        using var db = new SolidBrush(Gfx.Dim);
+        using (var grid = new Pen(Gfx.Line))
+        {
+            for (int t = CurveEdit.MinTemp; t <= CurveEdit.MaxTemp; t += 10)
+            {
+                g.DrawLine(grid, X(t), a.Y, X(t), a.Bottom);
+                string l = $"{t} °C";
+                g.DrawString(l, fax, db, X(t) - g.MeasureString(l, fax).Width / 2, a.Bottom + 8);
+            }
+            for (int p = 0; p <= 100; p += 25)
+            {
+                g.DrawLine(grid, a.X, Y(p), a.Right, Y(p));
+                string l = $"{p} %";
+                g.DrawString(l, fax, db, a.X - 10 - g.MeasureString(l, fax).Width, Y(p) - 9);
+            }
+        }
+
+        // Zona de protección: desde el límite, manda el firmware (vuelta a automático)
+        var hot = Gfx.Heat(100);
+        using (var zone = new SolidBrush(Color.FromArgb(16, hot))) g.FillRectangle(zone, X(limit), a.Y, a.Right - X(limit), a.Height);
+        using (var lim = new Pen(Color.FromArgb(180, hot), 1.2f) { DashPattern = [4, 4] }) g.DrawLine(lim, X(limit), a.Y, X(limit), a.Bottom);
+        using (var hb = new SolidBrush(Color.FromArgb(230, 255, 138, 110)))
+        {
+            string l = "Automático";
+            float lw = g.MeasureString(l, fax).Width;
+            float lx = X(limit) + 6 + lw <= a.Right ? X(limit) + 6 : X(limit) - 6 - lw;
+            g.DrawString(l, fax, hb, lx, a.Y + 6);
+        }
+
+        PointF[] Line(IReadOnlyList<(int Temp, int Percent)> c)
+        {
+            var list = new List<PointF> { new(X(CurveEdit.MinTemp), Y(Eval(c, CurveEdit.MinTemp))) };
+            list.AddRange(c.Where(p => p.Temp > CurveEdit.MinTemp && p.Temp < CurveEdit.MaxTemp).Select(p => new PointF(X(p.Temp), Y(p.Percent))));
+            list.Add(new(X(CurveEdit.MaxTemp), Y(Eval(c, CurveEdit.MaxTemp))));
+            return list.ToArray();
+        }
+
+        // La otra curva, punteada; la que se edita, con relleno
+        using (var op = new Pen(Gfx.C(0x4A5360), 2f) { DashPattern = [3, 3], LineJoin = LineJoin.Round })
+            g.DrawLines(op, Line(other));
+        var line = Line(pts);
+        Color accent = temp is int tt ? Gfx.Heat(tt) : Accent;
+        using (var area = new GraphicsPath())
+        {
+            area.AddLines(line);
+            area.AddLine(line[^1], new PointF(a.Right, a.Bottom));
+            area.AddLine(new PointF(a.Right, a.Bottom), new PointF(a.X, a.Bottom));
+            area.CloseFigure();
+            using var soft = new LinearGradientBrush(new RectangleF(a.X, a.Y - 1, a.Width, a.Height + 2),
+                Color.FromArgb(60, accent), Color.FromArgb(6, accent), LinearGradientMode.Vertical);
+            g.FillPath(soft, area);
+        }
+        using (var lp = new Pen(accent, 3f) { LineJoin = LineJoin.Round }) g.DrawLines(lp, line);
+
+        // Punto de trabajo: temperatura actual y lo que pide la curva
+        string readout;
+        if (temp is int now)
+        {
+            double tClamped = Math.Clamp(now, CurveEdit.MinTemp, CurveEdit.MaxTemp);
+            int want = Eval(pts, now);
+            var dot = new PointF(X(tClamped), Y(want));
+            using (var vl = new Pen(Color.FromArgb(90, Gfx.Text), 1f)) g.DrawLine(vl, dot.X, dot.Y, dot.X, a.Bottom);
+            using (var halo = new SolidBrush(Color.FromArgb(56, accent))) g.FillEllipse(halo, dot.X - 12, dot.Y - 12, 24, 24);
+            using (var core = new SolidBrush(Gfx.Text)) g.FillEllipse(core, dot.X - 5, dot.Y - 5, 10, 10);
+            readout = $"{(_editGpu ? "GPU" : "CPU")} {now} °C → {want} %";
+        }
+        else readout = _editGpu && _s?.GpuTemp == 0 ? "GPU en reposo" : "";
+
+        // Puntos arrastrables (se registran los últimos para que ganen a lo demás)
+        using var outline = new Pen(Gfx.Panel, 3f);
+        using var pb = new SolidBrush(accent);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var (pt, pp) = pts[i];
+            if (pt < CurveEdit.MinTemp) continue; // fuera de la gráfica (solo si se editó curvas.json a mano)
+            var c = new PointF(X(pt), Y(pp));
+            float rad = _dragIndex == i ? 9 : 7;
+            g.FillEllipse(pb, c.X - rad, c.Y - rad, 2 * rad, 2 * rad);
+            g.DrawEllipse(outline, c.X - rad, c.Y - rad, 2 * rad, 2 * rad);
+            int index = i;
+            bool gpu = _editGpu;
+            panel.Hit2D(new RectangleF(c.X - 13, c.Y - 13, 26, 26), lp => DragCurvePoint(gpu, index, a, lp), EndCurveDrag);
+        }
+        if (_dragIndex >= 0 && _dragIndex < pts.Count)
+        {
+            var (dt, dp) = pts[_dragIndex];
+            readout = $"Punto {_dragIndex + 1}: {dt} °C → {dp} %";
+        }
+
+        // Pie: ayuda, lectura en vivo y, si hace falta, aviso de que la curva no llega al 100 % antes del límite
+        float fy = a.Bottom + 36;
+        if (readout.Length > 0)
+        {
+            var rw = g.MeasureString(readout, fp).Width;
+            g.DrawString(readout, fp, tb, a.Right - rw, fy);
+        }
+        string help = _fanMode == FanUiMode.Curve && _curveInfo.Length > 0 ? $"Ahora: {_curveInfo}" : "Arrastra los puntos para crear tu curva.";
+        g.DrawString(FitText(g, help, fs, a.Width - g.MeasureString(readout, fp).Width - 24), fs, mb, card.X + 20, fy);
+        int? full = CurveEdit.FullSpeedFrom(pts);
+        string note = full is int f && f <= limit
+            ? $"Se guarda como «{CurveEdit.CustomName}» en curvas.json. A partir de {limit} °C manda el firmware."
+            : $"No llega al 100 % antes de {limit} °C; ahí vuelve a automático (protección).";
+        g.DrawString(FitText(g, note, fs, card.Width - 40), fs, full is int f2 && f2 <= limit ? db : mb, card.X + 20, fy + 26);
+    }
+
+    private static int Eval(IReadOnlyList<(int Temp, int Percent)> pts, int temp)
+    {
+        if (temp <= pts[0].Temp) return pts[0].Percent;
+        for (int i = 1; i < pts.Count; i++)
+        {
+            var (t1, p1) = pts[i];
+            if (temp > t1) continue;
+            var (t0, p0) = pts[i - 1];
+            return t1 == t0 ? p1 : p0 + (int)Math.Round((p1 - p0) * (temp - t0) / (double)(t1 - t0));
+        }
+        return pts[^1].Percent;
+    }
+
+    /// <summary>
+    /// Arrastre de un punto. La primera vez que algo cambia, la curva que se ve se copia en el borrador de la
+    /// "Personalizada" (las curvas guardadas no se tocan hasta soltar).
+    /// </summary>
+    private void DragCurvePoint(bool gpu, int index, RectangleF a, PointF p)
+    {
+        if (_dragIndex != index) // empieza el arrastre: un clic sin mover no cambia nada
+        {
+            _dragIndex = index;
+            _dragOrigin = p;
+            _fansPage.Invalidate();
+            return;
+        }
+        double temp = CurveEdit.MinTemp + (p.X - a.X) / a.Width * (CurveEdit.MaxTemp - CurveEdit.MinTemp);
+        double pct = (a.Bottom - p.Y) / a.Height * 100;
+        if (_draftCpu is null || _draftGpu is null)
+        {
+            if (Math.Abs(p.X - _dragOrigin.X) < 4 && Math.Abs(p.Y - _dragOrigin.Y) < 4) return;
+            if (ShownCurve() is not { } shown) return;
+            var cpu = shown.Cpu.ToList();
+            var gpuPts = shown.Gpu.ToList();
+            if (!CurveEdit.MovePoint(gpu ? gpuPts : cpu, index, temp, pct, AcerWmi.MinManualFanPercent))
+            {
+                _fansPage.Invalidate(); // solo resalta el punto
+                return;
+            }
+            (_draftCpu, _draftGpu) = (cpu, gpuPts);
+            _curveName = CurveEdit.CustomName;
+        }
+        else if (!CurveEdit.MovePoint(gpu ? _draftGpu : _draftCpu, index, temp, pct, AcerWmi.MinManualFanPercent)) return;
+        _fansPage.Invalidate();
+    }
+
+    /// <summary>Al soltar: la personalizada pasa a ser una curva más y TrayContext la guarda (y la aplica si toca).</summary>
+    private void EndCurveDrag()
+    {
+        _dragIndex = -1;
+        if (_draftCpu is null || _draftGpu is null) { _fansPage.Invalidate(); return; }
+        CurveSet set;
+        try { set = new CurveSet(CurveEdit.CustomName, new FanCurve(_draftCpu), new FanCurve(_draftGpu)); }
+        catch (ArgumentException) { _draftCpu = _draftGpu = null; _fansPage.Invalidate(); return; }
+        _draftCpu = _draftGpu = null;
+        int i = _curves.FindIndex(c => c.Name == set.Name);
+        if (i >= 0) _curves[i] = set; else _curves.Add(set);
+        _curveName = set.Name;
+        _fansPage.Invalidate();
+        CurveEdited?.Invoke(set);
     }
 
     private static string FanModeName(FanMode m) => m switch
@@ -695,6 +906,7 @@ internal sealed class MainForm : Form
     {
         _frames.Stop();
         _speedDebounce.Stop();
+        _statsTick.Stop();
         _stats?.Dispose();
         base.OnFormClosed(e);
     }

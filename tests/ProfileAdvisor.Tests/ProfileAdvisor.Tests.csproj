@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Pruebas de la lógica de las sugerencias de perfil, sin hardware: dotnet run --project tests\ProfileAdvisor.Tests -->
+  <!-- Pruebas de la lógica de las sugerencias de perfil, sin hardware: dotnet run, con la opción project, en tests\ProfileAdvisor.Tests -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>

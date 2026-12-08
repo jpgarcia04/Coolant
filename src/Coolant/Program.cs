@@ -6,6 +6,8 @@ namespace Coolant;
 
 internal static class Program
 {
+    private static readonly TimeSpan AutostartDelay = TimeSpan.FromMinutes(3);
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -30,6 +32,16 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+
+        // Al iniciar sesión, los servicios de Acer también le preguntan cosas al controlador embebido. Los dos cuelgues
+        // del EC del 2026-12-08 pasaron en los primeros minutos tras encender, con Coolant arrancando con Windows (y
+        // consultas de 0,5-2,6 s, cuando lo normal son ~11 ms). Por si acaso, desde la tarea de inicio Coolant espera
+        // antes de hablar con el firmware. Los ventiladores siguen en automático (manda el firmware) mientras tanto.
+        if (startInTray)
+        {
+            FanWatchdog.Log($"coolant: arranque con Windows: espero {AutostartDelay.TotalSeconds:F0} s antes de hablar con el firmware");
+            Thread.Sleep(AutostartDelay);
+        }
 
         // Justo al iniciar sesión, el servicio WMI puede tardar unos segundos en estar listo.
         var wmi = AcerWmi.TryOpen();

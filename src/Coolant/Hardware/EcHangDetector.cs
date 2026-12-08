@@ -10,6 +10,9 @@ namespace Coolant.Hardware;
 /// Señales (cada una debe durar <see cref="Sustain"/> seguidos para disparar):
 ///   - Temperatura imposible: CPU por debajo de <see cref="ColdCpuTemp"/> °C con el uso medio por encima de
 ///     <see cref="BusyCpuUse"/> %. Con carga, una CPU de portátil sana no baja de 50-60 °C en segundos.
+///     O por debajo de <see cref="ImpossibleCpuTemp"/> °C con cualquier uso: encendida, esta CPU no baja de ~40 °C ni
+///     en reposo. Segundo cuelgue (2026-12-08 21:30): CPU 25 °C con 4 % de uso y la GPU a 59 °C; la primera regla no
+///     saltó porque pedía uso alto.
 ///   - Ventiladores parados: los dos a 0 rpm con la CPU al <see cref="FansBusyCpuUse"/> % o más, la CPU a
 ///     <see cref="FansHotCpuTemp"/> °C o más o la GPU a <see cref="FansHotGpuTemp"/> °C o más, o con Coolant
 ///     mandando una velocidad (manual o curva, mínimo 30 %). Las RPM solo se leen con la ventana abierta, así que
@@ -21,6 +24,7 @@ namespace Coolant.Hardware;
 public sealed class EcHangDetector
 {
     public const int ColdCpuTemp = 35;
+    public const int ImpossibleCpuTemp = 30;
     public const int ClearCpuTemp = 40;
     public const double BusyCpuUse = 40;
     public const double FansBusyCpuUse = 50;
@@ -47,7 +51,7 @@ public sealed class EcHangDetector
     /// <param name="fansCommanded">Coolant ha puesto los ventiladores en manual (fijo o curva).</param>
     public Change Update(SensorSnapshot s, double? cpuUse, bool fansCommanded, DateTime now)
     {
-        bool cold = s.CpuTemp is int ct && ct < ColdCpuTemp && cpuUse >= BusyCpuUse;
+        bool cold = s.CpuTemp is int ct && (ct < ImpossibleCpuTemp || ct < ColdCpuTemp && cpuUse >= BusyCpuUse);
         bool rpmKnown = s.CpuFanRpm is not null && s.GpuFanRpm is not null;
         bool stopped = rpmKnown && s.CpuFanRpm == 0 && s.GpuFanRpm == 0 &&
                        (fansCommanded || cpuUse >= FansBusyCpuUse || s.CpuTemp >= FansHotCpuTemp || s.GpuTemp >= FansHotGpuTemp);
