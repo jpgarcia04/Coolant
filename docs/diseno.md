@@ -1,0 +1,47 @@
+# Diseño de la interfaz
+
+Estado: **propuesta, pendiente del OK de JP**. La app de producción (`src/Coolant`, WinForms) no se ha tocado.
+
+Maqueta interactiva: [`design/prototipo/index.html`](../design/prototipo/index.html). Se abre con doble clic en cualquier navegador; los datos son simulados (abajo hay controles para simular carga, cambiar el acento y repetir la animación de arranque).
+
+## Idea
+
+Coolant es una app de refrigeración, así que el color es información: **el acento de toda la interfaz sigue a la temperatura**. En reposo es azul hielo (`#4FD8EB`), sube a ámbar (`#FFB547`) hacia 64 °C y llega a rojo brasa (`#FF5A36`) a partir de 86 °C. Sin abrir ningún número se sabe si el portátil está frío o caliente. Para quien prefiera un color fijo, hay un acento "Ámbar" en Ajustes.
+
+Es lo que lo separa de NitroSense (naranja fijo, fondo fotográfico, marcos biselados): aquí el fondo son **isotermas** (líneas de temperatura como un mapa de calor), el logo es una **gota con una turbina** y los medidores son de instrumento, no de videojuego.
+
+## Piezas
+
+- **Logo**: gota de refrigerante con una turbina de cinco álabes dentro. Se usa en la barra de título, en Ajustes y en la tecla NitroSense.
+- **Animación de arranque** (unos 3 s): el anillo térmico se dibuja, aparece el contorno de la gota, la turbina arranca a tope y se frena como un ventilador real, el refrigerante llena la gota, se escribe "coolant" y el logo vuela a la barra de título. Configurable: siempre, solo al iniciar Windows o nunca. Desactivada si Windows tiene reducidas las animaciones.
+- **Momento Nitro**: al pasar a Rendimiento, una onda sale del núcleo y la turbina del título da un giro.
+- **Inicio**: el "núcleo", un medidor circular con la CPU en el anillo exterior y la GPU en el interior, marcas en los límites de protección (90 °C y 85 °C), la temperatura grande en el centro y una turbina que gira según las RPM reales. Al lado: perfil, ventiladores, batería y protección.
+- **Ventiladores**: dos turbinas que giran a velocidad proporcional a sus RPM, modo Automático / Manual / Curva, y **editor de curvas arrastrable** (CPU y GPU por separado, con los preajustes reales de `FanCurve.cs`, la zona de vuelta a automático marcada y el punto de trabajo en vivo).
+- **Modos**: los cuatro perfiles del firmware con iconos propios (un medidor con la aguja más o menos a la derecha), el modo juego como "Próximamente" y la tecla NitroSense.
+- **Batería**: 80/100 con el atajo, una batería grande con la marca del límite y un hueco para la salud de la batería (datos de Windows, aún por leer).
+- **Ajustes**: inicio con Windows, tecla NitroSense, animación, acento, atajo y "acerca de" con la RAM y el tiempo de arranque.
+- **Panel de supervisión** siempre visible a la derecha: temperaturas con gráfica del último minuto, RPM, perfil, modo de ventiladores, batería, RAM del sistema y lo que ocupa Coolant.
+- Avisos en pantalla abajo en el centro, como `OsdForm`.
+
+## Tokens
+
+| Uso | Valor |
+| --- | --- |
+| Fondo / panel / borde | `#0F1216` / `#161A20` / `#242A32` |
+| Texto / secundario | `#E9EDF1` / `#9AA4B0` |
+| Escala térmica | `#4FD8EB` → `#FFB547` → `#FF5A36` |
+| Tipografía de marca y números | Unbounded (OFL) |
+| Tipografía de interfaz | Manrope (OFL) |
+
+Las dos fuentes son libres (SIL Open Font License) y se pueden incluir en la app.
+
+## Cómo llevarlo a la app (por decidir con JP)
+
+WinForms dibuja con GDI+, que no está acelerado por GPU: animaciones a 60 fps, degradados y antialiasing fino cuestan CPU y se ven peor. Para este diseño la opción natural es **WPF** (mismo C# y .NET 8, gráficos vectoriales acelerados, animaciones integradas). El núcleo de hardware (`Hardware/`, `Platform/`) no cambia; solo se sustituye `MainForm`.
+
+Reglas para que no rompa los objetivos de la visión (menos de 50 MB, nada de tirones):
+
+- La ventana se **destruye al cerrarla** a la bandeja, no se oculta; así la RAM vuelve a la de ahora con la ventana cerrada.
+- Con la ventana cerrada o minimizada, **ninguna animación corre**.
+- La interfaz **no añade consultas WMI**: pinta lo que ya lee `ReadFull`/`ReadLight`. Las turbinas giran con las RPM de la última lectura, interpoladas.
+- Medir RAM y arranque con la ventana WPF antes de darla por buena (hoy: 13 MB privados, 1,1 s).

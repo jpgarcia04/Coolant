@@ -49,3 +49,4 @@ C# / .NET en Windows, inspirándose en la arquitectura de G-Helper. Licencia pen
 - `scripts/escritura/`: scripts que escriben (cada uno con su reversión).
 - `src/Coolant/`: la app (.NET 8 WinForms). `Hardware/` habla con WMI; `Platform/` con Windows (atajo global, tarea programada).
 - `tools/`: utilidades de desarrollo (generar el icono).
+- `design/`: maquetas de la interfaz (HTML, se abren en el navegador). Decisiones de diseño en `docs/diseno.md`.
