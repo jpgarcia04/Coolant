@@ -119,7 +119,7 @@ Conclusión: **no hay curvas de referencia para el ANV15-51.** Las tenemos que s
    - Agresiva: ~55-65 %, como Rendimiento de fábrica o más, para temperaturas bajas.
 5. **Suavizar la entrada** (cambio en la app, sección 6).
 
-## 4. Preajustes v2 (en `FanCurve.cs`)
+## 4. Preajustes v2 (en `FanCurve.cs`; validados como definitivos en la sección 5b)
 
 Formato de `curvas.json`: `[°C, %]`.
 
@@ -144,7 +144,7 @@ Los valores siguen siendo **estimados** con datos de reviews y tres medidas tuya
 
 ## 5. Medir en el portátil (v3)
 
-### Paso A: la curva de fábrica (solo lectura)
+### Paso A: la curva de fábrica (solo lectura; primera sesión hecha el 2026-12-08, resultados en la sección 5b)
 
 `scripts/probe/12-registrar-curva-fabrica.ps1` lee cada 2 s temperaturas, RPM, perfil, modo de los ventiladores, carga de CPU y si está enchufado, y lo guarda en CSV. No escribe nada. Al terminar imprime la RPM mediana por tramos de 5 °C, por perfil.
 
@@ -184,6 +184,39 @@ La carpeta `Escritorio\coolant-probe` (los `12-curva-*.csv` y `13-barrido-*.csv`
 4. **Silenciosa v3**: el % máximo con un ruido aceptable para JP (por ejemplo, ≤ 40 dB en el sonómetro), comprobando con el registro que las temperaturas en juego no se acercan a los límites.
 5. El firmware no redondea (medido), así que `MinChange` = 2 sirve.
 6. Si el registro muestra que Acer mueve los dos ventiladores juntos, valorar `máx(propia, otra − margen)`.
+
+## 5b. Resultados: la curva de Acer jugando (2026-12-08)
+
+Script 12, una hora de EA FC 26, perfil Equilibrado, ventiladores en automático (1774 lecturas). El % sale de la tabla del barrido.
+
+| Ventilador | Tramo | Lecturas | RPM mediana | % equivalente |
+|---|---|---|---|---|
+| CPU | 65-69 °C | 137 | 3970 | 48 |
+| CPU | 70-74 °C | 846 | 3985 | 48 |
+| CPU | 75-79 °C | 747 | 3985 | 48 |
+| CPU | 80-84 °C | 14 | 4273 | 52 |
+| CPU | 85-89 °C | 7 | 4409 | 53 |
+| CPU | 90-99 °C | 6 | 4436-4597 | 54-56 |
+| GPU | 45-49 °C | 20 | 2794 | 33 |
+| GPU | 55-79 °C | 1740 | 3611-3630 | 46 |
+
+- **La curva de Acer en Equilibrado no es una curva: es un escalón.** En juego fija ~48 % (CPU) y ~46 % (GPU) y apenas se mueve entre 55 y 79 °C. Solo sube un poco con la CPU por encima de 80 °C.
+- Temperaturas en FC: CPU casi siempre 70-79 °C, GPU 55-74 °C. Máximas: **CPU 99 °C** (picos), GPU 77 °C. La CPU pasó de 90 °C en 6 lecturas de 1774 (0,3 %), como se esperaba: es el turbo y Acer lo permite.
+- Hay lecturas sueltas de 0-2000 RPM (columna "mín"), seguramente alrededor de la suspensión que hubo durante la prueba. No cambian las medianas.
+- Rendimiento: solo 4 lecturas (el perfil volvió a Equilibrado, probablemente al despertar de la suspensión). Con la CPU a 85-98 °C ponía 7187-7784 / 6823-7116 RPM, es decir, **91-99 %**. Muy pocos datos para sacar su curva.
+
+**Comparación con los preajustes v2 a esas temperaturas** (CPU 72-75 °C, GPU 65-70 °C):
+
+| Curva | CPU | GPU | Ruido frente a Acer Equilibrado (ley de los ventiladores) |
+|---|---|---|---|
+| Acer Equilibrado (medido) | 48 % | 46 % | 0 dB |
+| Silenciosa v2 | 37-38 % | 35-38 % | unos -4 a -5 dB |
+| Equilibrada v2 | 46-50 % | 44-50 % | ≈ 0 dB |
+| Agresiva v2 | 72-78 % | 60-66 % | unos +6 a +9 dB |
+
+**Conclusión: los preajustes v2 se quedan como definitivos (v3 = v2).** Equilibrada da el mismo ruido que Acer en juego, pero siguiendo la temperatura (más silenciosa en reposo y más fuerte si de verdad se calienta), Silenciosa es claramente más silenciosa, y Agresiva ventila mucho más. No tiene sentido mover números con una sola sesión de un juego que carga poco la GPU.
+
+Por confirmar más adelante, si JP quiere: una sesión con un juego que cargue más la GPU y otra con Rendimiento sin suspensiones, para ver si Acer también usa un escalón ahí. Y comprobar en juego que con Silenciosa la GPU no pasa de ~80 °C.
 
 ## 6. Recomendaciones para la app
 
