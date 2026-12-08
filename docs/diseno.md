@@ -13,7 +13,7 @@ Es lo que lo separa de NitroSense (naranja fijo, fondo fotográfico, marcos bise
 ## Piezas
 
 - **Logo**: gota de refrigerante con una turbina de cinco álabes dentro. Se usa en la barra de título, en Ajustes y en la tecla NitroSense.
-- **Animación de arranque** (unos 3 s): el anillo térmico se dibuja, aparece el contorno de la gota, la turbina arranca a tope y se frena como un ventilador real, el refrigerante llena la gota, se escribe "coolant" y el logo vuela a la barra de título. Configurable: siempre, solo al iniciar Windows o nunca. Desactivada si Windows tiene reducidas las animaciones.
+- **Animación de arranque** (unos 3 s): el anillo térmico se dibuja, aparece el contorno de la gota, la turbina arranca a tope y se frena como un ventilador real, el refrigerante llena la gota, se escribe "coolant" y el logo vuela a la barra de título. En la app (2026-12-08): solo al abrir Coolant con ventana (nunca al arrancar en la bandeja con Windows), se quita en la bandeja con "Animación al abrir" y no sale si Windows tiene desactivados los efectos de animación. Un clic la adelanta.
 - **Momento Nitro**: al pasar a Rendimiento, una onda sale del núcleo y la turbina del título da un giro.
 - **Inicio** (v2, tras el primer comentario de JP): **CPU y GPU con el mismo protagonismo**, dos medidores gemelos. En cada uno: anillo exterior = temperatura (con su límite de protección, 90 °C la CPU y 85 °C la GPU), anillo interior = **porcentaje de uso**, la temperatura grande en el centro, las RPM de su ventilador abajo y una turbina detrás que gira según esas RPM. En medio, **la gota de Coolant** con su turbina, que se llena según el **porcentaje de RAM** usada (con los GB debajo). Debajo, cuatro módulos: perfil, ventiladores, batería y protección.
 - **Ventiladores**: dos turbinas que giran a velocidad proporcional a sus RPM, modo Automático / Manual / Curva, y **editor de curvas arrastrable** (CPU y GPU por separado, con los preajustes reales de `FanCurve.cs`, la zona de vuelta a automático marcada y el punto de trabajo en vivo).
@@ -43,6 +43,7 @@ Las dos fuentes son libres (SIL Open Font License) y se pueden incluir en la app
 - `UI/HomeHero.cs`: medidores gemelos y gota. Fondo en un mapa de bits fijo, datos en otro que solo se rehace mientras los valores se deslizan (~0,3 s tras cada lectura), y cada fotograma (30 fps) solo se repintan las zonas de las turbinas.
 - `UI/DrawnPanel.cs`: panel pintado con zonas clicables/arrastrables (los botones píldora y el deslizador son dibujo, no controles).
 - `MainForm.cs`: pestañas Inicio y Ventiladores (Modos y Batería se añadirán cuando tengan contenido propio; hoy perfil y batería están en Inicio), panel de supervisión con gráficas de 2 min, y la RAM y arranque de Coolant abajo.
+- `UI/SplashForm.cs`: animación de arranque. `SplashScene` dibuja los fotogramas (misma coreografía y tiempos que la maqueta, curvas `cubic-bezier` incluidas; sin el desenfoque de las letras). `SplashForm` es una ventana sin borde ni foco, con transparencia, encima del área de cliente: la ventana principal ya está abierta y pintando debajo, y al desvanecerse se ve la interfaz real sin capturas. Antes del vuelo solo se repinta el centro. Al terminar se cierra y apunta su coste en `coolant.log` (línea `arranque:`).
 - `Platform/SystemStats.cs`: uso de CPU (`GetSystemTimes`), RAM (`GlobalMemoryStatusEx`) y uso 3D de la GPU NVIDIA (contadores "GPU Engine" de Windows; la GPU se identifica una vez por DXGI, sin crear dispositivos). Solo con la ventana abierta, la GPU fuera del hilo de la interfaz.
 
 Reglas que se cumplen:
@@ -50,6 +51,7 @@ Reglas que se cumplen:
 - La interfaz **no añade consultas WMI**: pinta lo que ya lee `ReadAll`/`ReadLight`.
 - Ventana oculta o minimizada: **ninguna animación**, se sueltan los mapas de bits y los contadores de la GPU. (La ventana se oculta, no se destruye: TrayContext la usa para avisos; el banco mostró que con los mapas de bits fuera queda ~1-3 MB por encima de la ventana vieja.)
 - Escalado por DPI: todo se dibuja en píxeles lógicos y se escala con la transformación.
+- Ventana estrecha (monitor vertical, pedido por JP el 2026-12-08): por debajo de 1300 px lógicos de ancho se oculta el panel de supervisión (lo que muestra ya está en el Inicio; la RAM y el arranque de Coolant pasan a la barra de arriba), los medidores se encogen sin cortarse, los botones de los módulos bajan de fila y el panel de módulos crece lo justo. El aviso de EC colgado va en una franja roja bajo la barra, visible en cualquier tamaño. Ancho mínimo: 860 px.
 
 Pendiente de comprobar en el portátil: que el uso de GPU coincida con el Administrador de tareas, el coste real de leer los contadores de GPU, y que DXGI no despierte la GPU NVIDIA (icono "Actividad de GPU" del panel de NVIDIA). Si algo de esto falla, plan B para la GPU: NVML. Sin teclado todavía (los botones dibujados no reciben foco).
 

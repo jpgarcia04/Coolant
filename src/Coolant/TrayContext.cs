@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Coolant.Hardware;
 using Coolant.Platform;
+using Coolant.UI;
 
 namespace Coolant;
 
@@ -17,6 +18,11 @@ internal sealed class TrayContext : ApplicationContext
     private readonly AcerWmi _wmi;
     private readonly FanGuard _fans;
     private readonly FanCurveController _curves;
+    // EC colgado (2026-12-08): se detecta cruzando lo que ya se lee con el uso de CPU de Windows (sin consultas nuevas).
+    private readonly EcHangDetector _ecHang = new();
+    private readonly CpuLoad _cpuLoad = new();
+    private DateTime _ecNextNotify;
+    private static readonly TimeSpan EcRenotify = TimeSpan.FromMinutes(15);
     private readonly IReadOnlyList<CurveSet> _curveSets;
     private readonly string? _curveLoadError;
     private readonly Settings _settings = Settings.Load();
@@ -41,6 +47,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
+    private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
     private readonly GlobalHotkey? _batteryHotkey;
     private readonly OsdForm _osd = new();
     private readonly RegisteredWaitHandle _showWait;
@@ -105,6 +112,13 @@ internal sealed class TrayContext : ApplicationContext
         _autostartItem.Click += (_, _) => ToggleAutostart();
         menu.Items.Add(_autostartItem);
         menu.Opening += (_, _) => _autostartItem.Checked = Autostart.GetState() == Autostart.State.On;
+        _splashItem.Checked = _settings.StartupAnimation;
+        _splashItem.Click += (_, _) =>
+        {
+            _settings.StartupAnimation = _splashItem.Checked = !_splashItem.Checked;
+            _settings.Save();
+        };
+        menu.Items.Add(_splashItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
@@ -125,7 +139,11 @@ internal sealed class TrayContext : ApplicationContext
         Refresh();
         if (showWindow) ShowForm(); else UpdateInterval();
         // Al arrancar con Windows (--tray) el tiempo incluye la espera a que WMI esté listo: no es el arranque real.
-        if (showWindow) _form.SetStartupTime(startup.Elapsed);
+        if (showWindow)
+        {
+            _form.SetStartupTime(startup.Elapsed);
+            PlaySplash(startup);
+        }
         _timer.Start();
 
         _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();
@@ -218,6 +236,8 @@ internal sealed class TrayContext : ApplicationContext
         if (_suspended)
         {
             _suspended = false;
+            _ecHang.ResetTimers(); // los intervalos de antes de dormir no cuentan como seguidos
+            _cpuLoad.Sample();
             _timer.Start();
             Refresh();
         }
@@ -432,6 +452,8 @@ internal sealed class TrayContext : ApplicationContext
 
         bool curve = _curves.Active is not null;
         bool notified = false;
+        if (justReturned) { _ecHang.ResetTimers(); _cpuLoad.Sample(); }
+        else CheckEcHang(s);
         if (justReturned)
         {
             UpdateInterval();
@@ -481,10 +503,72 @@ internal sealed class TrayContext : ApplicationContext
             _form.SetCurveInfo(_curves.Paused ? "en pausa (automático)" : $"CPU {_curves.CpuPercent} % · GPU {_curves.GpuPercent} %");
 
         // NotifyIcon.Text admite como máximo 63 caracteres
-        string tip = $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
+        string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
 
         if (_form.Visible) _form.UpdateSensors(s);
+    }
+
+    /// <summary>
+    /// EC colgado: aviso en pantalla (y repetido cada 15 min mientras dure) y, con curva, la velocidad no baja.
+    /// En manual Coolant ya no la baja solo; FanGuard no saltará porque lee el mismo sensor. No hay escritura nueva:
+    /// no se fuerza nada al firmware, solo se deja de bajar y se avisa.
+    /// </summary>
+    private void CheckEcHang(SensorSnapshot s)
+    {
+        var now = DateTime.Now;
+        switch (_ecHang.Update(s, _cpuLoad.Sample(), _fans.ManualActive, now))
+        {
+            case EcHangDetector.Change.Suspected:
+                _curves.HoldSpeed = true;
+                FanWatchdog.Log($"coolant: EC sospechoso de estar colgado: {_ecHang.Reason}");
+                _form.SetEcWarning(EcWarningText());
+                Notify(EcWarningText(), ToolTipIcon.Warning);
+                _ecNextNotify = now + EcRenotify;
+                break;
+            case EcHangDetector.Change.Cleared:
+                _curves.HoldSpeed = false;
+                FanWatchdog.Log("coolant: el EC vuelve a dar valores normales");
+                _form.SetEcWarning(null);
+                Notify("El controlador del portátil vuelve a dar temperaturas normales.", ToolTipIcon.Info);
+                break;
+            case EcHangDetector.Change.None when _ecHang.Suspected && now >= _ecNextNotify:
+                Notify(EcWarningText(), ToolTipIcon.Warning);
+                _ecNextNotify = now + EcRenotify;
+                break;
+        }
+    }
+
+    private string EcWarningText() =>
+        $"El controlador del portátil (EC) parece colgado: {_ecHang.Reason}. Las temperaturas y los ventiladores no son " +
+        "fiables y la protección de Coolant no puede actuar. Guarda tu trabajo y apaga el portátil del todo " +
+        "(Apagar, no Reiniciar)." +
+        (_curves.Active is not null ? " Mientras tanto, la curva no bajará la velocidad." : "");
+
+    /// <summary>
+    /// Animación de arranque encima de la ventana, que ya está abierta y lista debajo: el tiempo de arranque que se
+    /// muestra no la incluye. Al terminar apunta en coolant.log cuánto costó, para comprobar que no retrasa nada.
+    /// </summary>
+    private void PlaySplash(Stopwatch startup)
+    {
+        if (!_settings.StartupAnimation || !SplashForm.AnimationsEnabled()) return;
+        double window = startup.Elapsed.TotalMilliseconds;
+        long before = PrivateMb();
+        var splash = new SplashForm(_form);
+        splash.Finished += () =>
+        {
+            double secs = splash.Elapsed.TotalSeconds;
+            FanWatchdog.Log($"arranque: ventana a {window:F0} ms; animación: primer fotograma a +{splash.FirstFrame?.TotalMilliseconds ?? -1:F0} ms, " +
+                            $"{splash.Frames} fotogramas en {secs:F1} s ({splash.Frames / Math.Max(secs, .001):F0}/s), " +
+                            $"RAM privada {before} MB antes, {PrivateMb()} MB al terminar");
+        };
+        splash.Show();
+    }
+
+    private static long PrivateMb()
+    {
+        using var me = Process.GetCurrentProcess();
+        return me.PrivateMemorySize64 / (1024 * 1024);
     }
 
     private void ShowForm()

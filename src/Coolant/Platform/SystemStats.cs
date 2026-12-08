@@ -11,7 +11,7 @@ namespace Coolant.Platform;
 /// </summary>
 internal sealed class SystemStats : IDisposable
 {
-    private long _idle, _kernel, _user;
+    private readonly CpuLoad _cpu = new();
     private GpuUsage? _gpu;
     private bool _gpuOpened;
     private Task? _gpuTask;
@@ -28,12 +28,7 @@ internal sealed class SystemStats : IDisposable
     /// <summary>Lee CPU y RAM ya, y pide en segundo plano el uso de la GPU (llega en la siguiente lectura).</summary>
     public void Sample()
     {
-        if (GetSystemTimes(out long idle, out long kernel, out long user))
-        {
-            long di = idle - _idle, dt = kernel - _kernel + user - _user; // kernel incluye idle
-            if (_kernel != 0 && dt > 0) CpuUse = Math.Clamp(100.0 * (dt - di) / dt, 0, 100);
-            (_idle, _kernel, _user) = (idle, kernel, user);
-        }
+        if (_cpu.Sample() is double cpu) CpuUse = cpu;
 
         var m = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
         if (GlobalMemoryStatusEx(ref m) && m.TotalPhys > 0)
@@ -57,9 +52,6 @@ internal sealed class SystemStats : IDisposable
         try { _gpuTask?.Wait(1000); } catch (AggregateException) { }
         _gpu?.Dispose();
     }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MemoryStatusEx
