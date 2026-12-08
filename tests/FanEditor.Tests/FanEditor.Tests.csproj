@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Pruebas del editor de curvas y de cuándo se vuelve a poner el modo de ventiladores, sin hardware:
+  <!-- Pruebas del editor de curvas y del detector de EC colgado, sin hardware:
        dotnet run, con la opción project, en tests\FanEditor.Tests -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -9,6 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Coolant\Hardware\CurveEdit.cs" Link="CurveEdit.cs" />
-    <Compile Include="..\..\src\Coolant\Hardware\FanModeMemory.cs" Link="FanModeMemory.cs" />
+    <Compile Include="..\..\src\Coolant\Hardware\EcHangDetector.cs" Link="EcHangDetector.cs" />
   </ItemGroup>
 </Project>

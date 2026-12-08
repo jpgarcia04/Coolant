@@ -1,5 +1,4 @@
 using Coolant.Hardware;
-using V = Coolant.Hardware.FanModeMemory.Verdict;
 
 static class T
 {
@@ -39,21 +38,31 @@ static class T
         Check(CurveEdit.FullSpeedFrom(Equilibrada()) == 88, "Equilibrada llega al 100 % a 88 °C");
         Check(CurveEdit.FullSpeedFrom([(50, 30), (90, 80)]) is null, "curva que no llega al 100 %: null");
 
-        // ── Volver a poner el modo recordado ──────────────────────
-        V Chk(string mode, bool ctl = false, bool busy = false, bool ec = false, int? cpu = 50, int? gpu = 45) =>
-            FanModeMemory.Check(mode, ctl, busy, ec, cpu, gpu, 90, 85);
-        Check(Chk("Auto") == V.Skip, "modo Auto: no hay nada que poner");
-        Check(Chk("Curve") == V.Restore, "curva, en calma: se pone");
-        Check(Chk("Manual") == V.Restore, "manual, en calma: se pone");
-        Check(Chk("Manual", ctl: true) == V.Skip, "Coolant ya controla los ventiladores: nada");
-        Check(Chk("Curve", busy: true) == V.Wait, "NitroSense abierto o suspensión: espera");
-        Check(Chk("Curve", ec: true) == V.Wait, "EC sospechoso: espera");
-        Check(Chk("Curve", cpu: null) == V.Wait, "falta la temperatura de la CPU: espera");
-        Check(Chk("Curve", cpu: 80) == V.Wait, "CPU a 80 °C (límite 90 - 10): espera");
-        Check(Chk("Curve", cpu: 79) == V.Restore, "CPU a 79 °C: se pone");
-        Check(Chk("Manual", gpu: 75) == V.Wait, "GPU a 75 °C (límite 85 - 10): espera");
-        Check(Chk("Manual", gpu: 0) == V.Restore, "GPU a 0 °C (NVIDIA apagada): se pone");
-        Check(Chk("raro") == V.Skip, "valor desconocido en settings.json: nada");
+        // ── Detector de EC colgado ────────────────────────────────
+        var t0 = new DateTime(2026, 12, 8, 21, 30, 0);
+        EcHangDetector.Change Feed(EcHangDetector d, int secs, int? cpu, int? gpu, double use, int? rpm = 2600)
+        {
+            var last = EcHangDetector.Change.None;
+            for (int s2 = 0; s2 <= secs; s2 += 2)
+            {
+                var ch = d.Update(new SensorSnapshot(cpu, gpu, rpm, rpm, null, (FanMode.Auto, FanMode.Auto)), use, false, t0.AddSeconds(s2));
+                if (ch != EcHangDetector.Change.None) last = ch;
+            }
+            return last;
+        }
+        var d1 = new EcHangDetector();
+        Check(Feed(d1, 40, 25, 59, 4) == EcHangDetector.Change.Suspected, "2.º cuelgue (CPU 25 °C, 4 % de uso, GPU 59 °C): salta: " + d1.Reason);
+        var d2 = new EcHangDetector();
+        Check(Feed(d2, 20, 25, 59, 4) == EcHangDetector.Change.None, "CPU 25 °C solo 20 s: aún no salta (pide 30 s)");
+        var d3 = new EcHangDetector();
+        Check(Feed(d3, 120, 38, 0, 3) == EcHangDetector.Change.None, "reposo frío (CPU 38 °C, 3 %, GPU apagada): no salta");
+        var d4 = new EcHangDetector();
+        Check(Feed(d4, 40, 25, 45, 69, 0) == EcHangDetector.Change.Suspected, "1.er cuelgue (CPU 25 °C, 69 %, 0 rpm): salta: " + d4.Reason);
+        var d5 = new EcHangDetector();
+        Feed(d5, 40, 25, 59, 4);
+        Check(Feed(d5, 4, 45, 59, 4) == EcHangDetector.Change.Cleared && !d5.Suspected, "se resuelve con la CPU a 45 °C dos lecturas");
+        var d6 = new EcHangDetector();
+        Check(Feed(d6, 120, 32, 50, 10) == EcHangDetector.Change.None, "CPU 32 °C con poco uso: no salta (umbral 30)");
 
         Console.WriteLine(fails == 0 ? "\nTodo bien." : $"\n{fails} fallos.");
         return fails == 0 ? 0 : 1;

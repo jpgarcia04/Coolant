@@ -12,15 +12,13 @@ internal sealed class Settings
     public bool StartupAnimation { get; set; } = true;
     /// <summary>Sugerencias de perfil en el módulo Perfil (nunca cambian el perfil solas).</summary>
     public bool ProfileSuggestions { get; set; } = true;
-    /// <summary>Último modo de ventiladores elegido por JP: "Auto", "Manual" o "Curve".</summary>
+    /// <summary>
+    /// Último modo de ventiladores elegido por JP: "Auto", "Manual" o "Curve". Solo para enseñarlo en la ventana: no se
+    /// vuelve a poner solo al arrancar (retirado el 2026-12-08 tras el segundo cuelgue del EC).
+    /// </summary>
     public string FanMode { get; set; } = "Auto";
     public int FanPercent { get; set; } = 60;
     public string? FanCurve { get; set; }
-    /// <summary>
-    /// Volver a poner ese modo al arrancar Coolant y al volver de la suspensión (manual; la curva ya se reanudaba).
-    /// Desactivado por defecto: es una escritura en un momento nuevo y se activa a mano tras probarla.
-    /// </summary>
-    public bool RestoreFanMode { get; set; }
 
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "settings.json");
