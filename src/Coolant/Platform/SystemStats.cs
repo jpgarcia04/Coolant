@@ -6,9 +6,10 @@ namespace Coolant.Platform;
 /// <summary>
 /// Uso de CPU, RAM y uso de la GPU dedicada, leídos de Windows (no del firmware de Acer: no añade consultas WMI).
 /// Solo se usa con la ventana abierta, una vez por segundo (como el Administrador de tareas).
-///   - CPU: el contador "% Processor Utility", el mismo que la pestaña Rendimiento del Administrador de tareas. Tiene
-///     en cuenta la frecuencia real (con el turbo puede pasar de 100 y se recorta, como hace él). Si el contador no
-///     está, se usa GetSystemTimes (tiempo ocupado, sin frecuencia), que da algo distinto.
+///   - CPU: GetSystemTimes, tiempo ocupado de todos los núcleos entre dos lecturas. Es la fórmula que usa el
+///     Administrador de tareas de Windows 11 desde 24H2 en todas sus páginas (antes usaba "% Processor Utility", que
+///     escala por la frecuencia; ahora esa medida se llama "Uso de CPU (utilidad)" y es opcional). Probado el
+///     2026-12-08: con "% Processor Utility" Coolant daba el doble que el Administrador de tareas.
 ///   - GPU: los contadores "GPU Engine", como el Administrador de tareas: por cada motor (3D, copia, vídeo, compute...)
 ///     la suma de todos los procesos, y el motor más ocupado.
 ///   - RAM: GlobalMemoryStatusEx.
@@ -16,15 +17,13 @@ namespace Coolant.Platform;
 /// </summary>
 internal sealed class SystemStats : IDisposable
 {
-    private readonly CpuLoad _cpuFallback = new();
+    private readonly CpuLoad _cpu = new();
     private TaskManagerCounters? _counters;
     private bool _opened;
     private Task? _task;
-    private double _cpuUse = double.NaN, _gpuUse = double.NaN; // NaN = sin dato; se escriben desde otro hilo
-    private double? _cpuFallbackUse;
+    private double _gpuUse = double.NaN; // NaN = sin dato; se escribe desde otro hilo
 
-    /// <summary>Lo que muestra el Administrador de tareas (o, sin el contador, el tiempo ocupado de GetSystemTimes).</summary>
-    public double? CpuUse => Volatile.Read(ref _cpuUse) is var v && !double.IsNaN(v) ? v : _cpuFallbackUse;
+    public double? CpuUse { get; private set; }
     public double? GpuUse => Volatile.Read(ref _gpuUse) is var v && double.IsNaN(v) ? null : v;
     public double RamUse { get; private set; }
     public double RamUsedGb { get; private set; }
@@ -32,10 +31,10 @@ internal sealed class SystemStats : IDisposable
 
     public SystemStats() => Sample();
 
-    /// <summary>Lee la RAM ya, y pide en segundo plano CPU y GPU (llegan en la siguiente lectura).</summary>
+    /// <summary>Lee CPU y RAM ya, y pide en segundo plano el uso de la GPU (llega en la siguiente lectura).</summary>
     public void Sample()
     {
-        if (_cpuFallback.Sample() is double cpu) _cpuFallbackUse = cpu;
+        if (_cpu.Sample() is double cpu) CpuUse = cpu;
 
         var m = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
         if (GlobalMemoryStatusEx(ref m) && m.TotalPhys > 0)
@@ -50,9 +49,7 @@ internal sealed class SystemStats : IDisposable
             _task = Task.Run(() =>
             {
                 if (!_opened) { _counters = TaskManagerCounters.TryOpen(); _opened = true; return; }
-                var (c, g) = _counters?.Read() ?? (null, null);
-                Volatile.Write(ref _cpuUse, c ?? double.NaN);
-                Volatile.Write(ref _gpuUse, g ?? double.NaN);
+                Volatile.Write(ref _gpuUse, _counters?.Read() ?? double.NaN);
             });
     }
 
@@ -74,38 +71,33 @@ internal sealed class SystemStats : IDisposable
 }
 
 /// <summary>
-/// Contadores de rendimiento que usa el Administrador de tareas, en una sola consulta PDH:
-///   - "\Processor Information(_Total)\% Processor Utility" (pestaña Rendimiento, CPU);
-///   - "\GPU Engine(*)\Utilization Percentage" de la GPU NVIDIA (la que mide la temperatura de Acer): por motor, la
-///     suma de los procesos, y el motor más ocupado (así calcula el Administrador de tareas el % de cada GPU). Si no hay
-///     GPU NVIDIA, el más ocupado de todas.
-/// Cada contador es opcional: si uno no existe, el otro sigue funcionando.
+/// Uso de la GPU NVIDIA (la que mide la temperatura de Acer) con los contadores "\GPU Engine(*)\Utilization Percentage",
+/// como el Administrador de tareas: por motor (de cualquier tipo), la suma de los procesos, y el motor más ocupado.
+/// Si no hay GPU NVIDIA, el más ocupado de todas.
 /// </summary>
 internal sealed class TaskManagerCounters : IDisposable
 {
-    private readonly IntPtr _query, _cpu, _gpu;
+    private readonly IntPtr _query, _gpu;
     private readonly string? _luid; // "luid_0x00000000_0x0000D1B5" de la GPU NVIDIA
     private IntPtr _buffer;
     private uint _bufferSize;
     private readonly Dictionary<string, double> _engines = new();
     private readonly object _lock = new();
 
-    private TaskManagerCounters(IntPtr query, IntPtr cpu, IntPtr gpu, string? luid) => (_query, _cpu, _gpu, _luid) = (query, cpu, gpu, luid);
+    private TaskManagerCounters(IntPtr query, IntPtr gpu, string? luid) => (_query, _gpu, _luid) = (query, gpu, luid);
 
     public static TaskManagerCounters? TryOpen()
     {
         try
         {
             if (PdhOpenQueryW(null, IntPtr.Zero, out var q) != 0) return null;
-            if (PdhAddEnglishCounterW(q, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out var cpu) != 0) cpu = IntPtr.Zero;
-            if (PdhAddEnglishCounterW(q, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out var gpu) != 0) gpu = IntPtr.Zero;
-            if (cpu == IntPtr.Zero && gpu == IntPtr.Zero)
+            if (PdhAddEnglishCounterW(q, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out var gpu) != 0)
             {
                 PdhCloseQuery(q);
                 return null;
             }
             PdhCollectQueryData(q); // la primera muestra solo sirve de referencia
-            return new TaskManagerCounters(q, cpu, gpu, gpu == IntPtr.Zero ? null : NvidiaLuid());
+            return new TaskManagerCounters(q, gpu, NvidiaLuid());
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
@@ -113,16 +105,13 @@ internal sealed class TaskManagerCounters : IDisposable
         }
     }
 
-    /// <summary>(% CPU, % GPU) desde la lectura anterior; null el que no esté disponible.</summary>
-    public (double? Cpu, double? Gpu) Read()
+    /// <summary>% de la GPU desde la lectura anterior; null si falla.</summary>
+    public double? Read()
     {
         lock (_lock)
         {
-            if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return (null, null);
-            double? cpu = null;
-            if (_cpu != IntPtr.Zero && PdhGetFormattedCounterValue(_cpu, PdhFmtDouble, out _, out var v) == 0 && v.Status <= 1)
-                cpu = Math.Clamp(v.Value, 0, 100); // sin NOCAP100 PDH ya lo recorta a 100, como el Administrador de tareas
-            return (cpu, _gpu == IntPtr.Zero ? null : ReadGpu());
+            if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return null;
+            return ReadGpu();
         }
     }
 
@@ -214,13 +203,6 @@ internal sealed class TaskManagerCounters : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct PdhFmtCounterValue
-    {
-        public uint Status;
-        public double Value; // alineado a 8: hay 4 bytes de relleno tras Status, como en C
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct PdhFmtCounterValueItem
     {
         public IntPtr Name;
@@ -236,6 +218,5 @@ internal sealed class TaskManagerCounters : IDisposable
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern int PdhAddEnglishCounterW(IntPtr query, string path, IntPtr user, out IntPtr counter);
     [DllImport("pdh.dll")] private static extern int PdhCollectQueryData(IntPtr query);
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern int PdhGetFormattedCounterArrayW(IntPtr counter, uint format, ref uint size, out uint count, IntPtr buffer);
-    [DllImport("pdh.dll")] private static extern int PdhGetFormattedCounterValue(IntPtr counter, uint format, out uint type, out PdhFmtCounterValue value);
     [DllImport("pdh.dll")] private static extern int PdhCloseQuery(IntPtr query);
 }
