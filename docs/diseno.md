@@ -57,10 +57,11 @@ Media de varias vueltas, ventana de 1380×860, datos simulados:
 | Modo | Arranque | RAM privada abierta | CPU abierta | RAM privada cerrada |
 | --- | --- | --- | --- | --- |
 | WinForms, controles normales | 0,3 s | 16,8 MB | 0,2 % | 17,5 MB |
+| **WinForms, Inicio dibujado a mano (GDI+)** | **0,26 s** | **23,2 MB** | **0,6 %** | **18,7 MB** |
 | WPF, ventana vacía | 0,7 s | 90 MB | 0 % | 93 MB |
 | WPF, Inicio completo | 16 s* | 179 MB | 4,2 % | 163 MB |
 | WPF, Inicio sin GPU | 16 s* | 58 MB | 8,7 % | 56 MB |
 
 \* Los 16 s solo salen con animaciones (con o sin GPU). La maquetación termina a los 0,6 s, así que casi seguro es un fallo de medida (las animaciones arrancan antes del primer pintado y retrasan `ContentRendered`). No cambia la conclusión.
 
-**Conclusión:** WPF cuesta en este portátil unos 90 MB solo por existir (5 veces Coolant entero) y rompe el objetivo de menos de 50 MB. Las fuentes no son el problema (con Segoe UI sale igual). Propuesta: seguir en WinForms y dibujar a mano medidores, gota y turbinas, y medirlo en el mismo banco antes de tocar la app.
+**Conclusión:** WPF cuesta en este portátil unos 90 MB solo por existir (5 veces Coolant entero) y rompe el objetivo de menos de 50 MB. Las fuentes no son el problema (con Segoe UI sale igual). Se siguió en WinForms dibujando a mano medidores, gota y turbinas (modo `winforms-dibujo`): +6,4 MB abierta, +1,2 MB cerrada, mismo arranque y 0,6 % de CPU con las turbinas a 30 fps. **Camino elegido: WinForms + GDI+.** Falta el visto bueno de JP al aspecto en pantalla (si se ve pobre, plan C: SkiaSharp).
