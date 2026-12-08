@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Coolant.Hardware;
 using Coolant.Platform;
+using Coolant.UI;
 
 namespace Coolant;
 
@@ -46,6 +47,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
+    private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
     private readonly GlobalHotkey? _batteryHotkey;
     private readonly OsdForm _osd = new();
     private readonly RegisteredWaitHandle _showWait;
@@ -110,6 +112,13 @@ internal sealed class TrayContext : ApplicationContext
         _autostartItem.Click += (_, _) => ToggleAutostart();
         menu.Items.Add(_autostartItem);
         menu.Opening += (_, _) => _autostartItem.Checked = Autostart.GetState() == Autostart.State.On;
+        _splashItem.Checked = _settings.StartupAnimation;
+        _splashItem.Click += (_, _) =>
+        {
+            _settings.StartupAnimation = _splashItem.Checked = !_splashItem.Checked;
+            _settings.Save();
+        };
+        menu.Items.Add(_splashItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
@@ -130,7 +139,11 @@ internal sealed class TrayContext : ApplicationContext
         Refresh();
         if (showWindow) ShowForm(); else UpdateInterval();
         // Al arrancar con Windows (--tray) el tiempo incluye la espera a que WMI esté listo: no es el arranque real.
-        if (showWindow) _form.SetStartupTime(startup.Elapsed);
+        if (showWindow)
+        {
+            _form.SetStartupTime(startup.Elapsed);
+            PlaySplash(startup);
+        }
         _timer.Start();
 
         _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();
@@ -531,6 +544,32 @@ internal sealed class TrayContext : ApplicationContext
         "fiables y la protección de Coolant no puede actuar. Guarda tu trabajo y apaga el portátil del todo " +
         "(Apagar, no Reiniciar)." +
         (_curves.Active is not null ? " Mientras tanto, la curva no bajará la velocidad." : "");
+
+    /// <summary>
+    /// Animación de arranque encima de la ventana, que ya está abierta y lista debajo: el tiempo de arranque que se
+    /// muestra no la incluye. Al terminar apunta en coolant.log cuánto costó, para comprobar que no retrasa nada.
+    /// </summary>
+    private void PlaySplash(Stopwatch startup)
+    {
+        if (!_settings.StartupAnimation || !SplashForm.AnimationsEnabled()) return;
+        double window = startup.Elapsed.TotalMilliseconds;
+        long before = PrivateMb();
+        var splash = new SplashForm(_form);
+        splash.Finished += () =>
+        {
+            double secs = splash.Elapsed.TotalSeconds;
+            FanWatchdog.Log($"arranque: ventana a {window:F0} ms; animación: primer fotograma a +{splash.FirstFrame?.TotalMilliseconds ?? -1:F0} ms, " +
+                            $"{splash.Frames} fotogramas en {secs:F1} s ({splash.Frames / Math.Max(secs, .001):F0}/s), " +
+                            $"RAM privada {before} MB antes, {PrivateMb()} MB al terminar");
+        };
+        splash.Show();
+    }
+
+    private static long PrivateMb()
+    {
+        using var me = Process.GetCurrentProcess();
+        return me.PrivateMemorySize64 / (1024 * 1024);
+    }
 
     private void ShowForm()
     {
