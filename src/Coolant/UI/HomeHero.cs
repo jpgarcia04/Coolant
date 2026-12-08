@@ -35,7 +35,9 @@ internal sealed class HeroView : Control
     {
         base.OnResize(e);
         float k = Gfx.K, w = Width / k, h = Height / k;
-        float s = Math.Max(240, Math.Min(410, Math.Min((w - 196) / 2 - 20, h - 50)));
+        // Los números de la escala sobresalen ~4 % del cuadro del medidor: se deja sitio para que no se corten
+        // en ventanas estrechas (monitor vertical).
+        float s = Math.Max(150, Math.Min(410, Math.Min((w / 2 - 108 - 12) / 1.05f, h - 50)));
         float cy = h / 2 - 10;
         RectangleF R(float x, float y, float rw, float rh) => new(x * k, y * k, rw * k, rh * k);
         _hubR = R(w / 2 - 85, cy - 120, 170, 262); // alto de sobra: el texto de la RAM llega hasta ~250

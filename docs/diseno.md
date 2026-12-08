@@ -51,6 +51,7 @@ Reglas que se cumplen:
 - La interfaz **no añade consultas WMI**: pinta lo que ya lee `ReadAll`/`ReadLight`.
 - Ventana oculta o minimizada: **ninguna animación**, se sueltan los mapas de bits y los contadores de la GPU. (La ventana se oculta, no se destruye: TrayContext la usa para avisos; el banco mostró que con los mapas de bits fuera queda ~1-3 MB por encima de la ventana vieja.)
 - Escalado por DPI: todo se dibuja en píxeles lógicos y se escala con la transformación.
+- Ventana estrecha (monitor vertical, pedido por JP el 2026-12-08): por debajo de 1300 px lógicos de ancho se oculta el panel de supervisión (lo que muestra ya está en el Inicio; la RAM y el arranque de Coolant pasan a la barra de arriba), los medidores se encogen sin cortarse, los botones de los módulos bajan de fila y el panel de módulos crece lo justo. El aviso de EC colgado va en una franja roja bajo la barra, visible en cualquier tamaño. Ancho mínimo: 860 px.
 
 Pendiente de comprobar en el portátil: que el uso de GPU coincida con el Administrador de tareas, el coste real de leer los contadores de GPU, y que DXGI no despierte la GPU NVIDIA (icono "Actividad de GPU" del panel de NVIDIA). Si algo de esto falla, plan B para la GPU: NVML. Sin teclado todavía (los botones dibujados no reciben foco).
 

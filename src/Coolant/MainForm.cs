@@ -31,7 +31,10 @@ internal sealed class MainForm : Form
     private readonly bool _batterySupported;
     private readonly HomeState _home = new();
     private readonly HeroView _hero;
-    private readonly DrawnPanel _bar, _rail, _modules, _fansPage;
+    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert;
+    // Por debajo de este ancho (px lógicos) el panel de supervisión se oculta: lo que muestra ya está en el Inicio,
+    // y así caben los medidores y los módulos (monitor vertical). El aviso del EC va en una franja aparte.
+    private const int RailMinWidth = 1300;
     private readonly Panel _homePage;
     private readonly System.Windows.Forms.Timer _frames = new() { Interval = 33 };
     private readonly System.Windows.Forms.Timer _speedDebounce = new() { Interval = 300 };
@@ -74,10 +77,12 @@ internal sealed class MainForm : Form
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         int P(int v) => (int)(v * Gfx.K);
         ClientSize = new Size(Math.Min(P(1380), area.Width - 40), Math.Min(P(860), area.Height - 60));
-        MinimumSize = new Size(Math.Min(P(1100), area.Width), Math.Min(P(680), area.Height));
+        // Mínimo pensado para un monitor vertical de 1080 px (sin el panel de supervisión).
+        MinimumSize = new Size(Math.Min(P(860), area.Width), Math.Min(P(600), area.Height));
 
         _bar = new DrawnPanel(DrawBar) { Dock = DockStyle.Top, Height = P(56) };
         _rail = new DrawnPanel(DrawRail) { Dock = DockStyle.Right, Width = P(296) };
+        _alert = new DrawnPanel(DrawAlert) { Dock = DockStyle.Top, Height = P(52), Visible = false };
         _modules = new DrawnPanel(DrawModules) { Dock = DockStyle.Bottom, Height = P(214) };
         _hero = new HeroView(_home) { Dock = DockStyle.Fill };
         _homePage = new Panel { Dock = DockStyle.Fill, BackColor = Gfx.Bg };
@@ -87,7 +92,9 @@ internal sealed class MainForm : Form
         Controls.Add(_homePage);
         Controls.Add(_fansPage);
         Controls.Add(_rail);
+        Controls.Add(_alert); // bajo la barra, a todo lo ancho
         Controls.Add(_bar);
+        _rail.Visible = ClientSize.Width / Gfx.K >= RailMinWidth;
 
         _frames.Tick += (_, _) =>
         {
@@ -103,6 +110,8 @@ internal sealed class MainForm : Form
         VisibleChanged += (_, _) => OnVisibilityChanged();
         Resize += (_, _) =>
         {
+            bool rail = ClientSize.Width / Gfx.K >= RailMinWidth;
+            if (_rail.Visible != rail) { _rail.Visible = rail; _bar.Invalidate(); }
             // Minimizada no se anima nada.
             if (WindowState == FormWindowState.Minimized) _frames.Stop();
             else if (Visible && _page == Page.Home && !_frames.Enabled) StartFrames();
@@ -134,7 +143,8 @@ internal sealed class MainForm : Form
     public void SetEcWarning(string? text)
     {
         _ecWarning = text;
-        _rail.Invalidate();
+        _alert.Visible = text is not null;
+        _alert.Invalidate();
     }
 
     public void SetBatteryLimitUi(bool? limit80)
@@ -270,6 +280,36 @@ internal sealed class MainForm : Form
             panel.Hit(new RectangleF(x - 8, 8, w + 16, r.Height - 12), () => ShowPage(target));
             x += w + 26;
         }
+        if (!_rail.Visible && _selfText.Length > 0)
+        {
+            using var fs = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
+            using var db = new SolidBrush(Gfx.Dim);
+            var sz = g.MeasureString(_selfText, fs);
+            if (r.Width - sz.Width - 20 > x) g.DrawString(_selfText, fs, db, r.Width - sz.Width - 20, (r.Height - sz.Height) / 2);
+        }
+    }
+
+    /// <summary>Franja roja bajo la barra con el aviso de EC colgado. Se ajusta su alto al texto.</summary>
+    private void DrawAlert(Graphics g, RectangleF r, DrawnPanel panel)
+    {
+        g.Clear(Gfx.Bg);
+        if (_ecWarning is not { } warn) return;
+        using var fw = Gfx.F(Gfx.Ui, 13f, FontStyle.Bold);
+        var box = new RectangleF(14, 8, r.Width - 28, 0);
+        var textArea = new SizeF(box.Width - 28, 400);
+        box.Height = g.MeasureString(warn, fw, textArea).Height + 20;
+        int needed = (int)Math.Ceiling((box.Bottom + 6) * Gfx.K);
+        if (Math.Abs(needed - panel.Height) > 1) panel.BeginInvoke(() => panel.Height = needed);
+        var hot = Gfx.Heat(100);
+        using (var path = Gfx.Rounded(box, 8))
+        using (var fill = new SolidBrush(Color.FromArgb(40, hot)))
+        using (var border = new Pen(hot, 1.4f))
+        {
+            g.FillPath(fill, path);
+            g.DrawPath(border, path);
+        }
+        using var wb = new SolidBrush(Gfx.Text);
+        g.DrawString(warn, fw, wb, new RectangleF(box.X + 14, box.Y + 10, textArea.Width, box.Height - 14));
     }
 
     private void DrawRail(Graphics g, RectangleF r, DrawnPanel panel)
@@ -286,24 +326,6 @@ internal sealed class MainForm : Form
         using var db = new SolidBrush(Gfx.Dim);
         g.DrawString("Supervisión", fh, tb, 20, 24);
         float y = 64, right = r.Width - 20;
-        if (_ecWarning is { } warn)
-        {
-            using var fw = Gfx.F(Gfx.Ui, 12f, FontStyle.Bold);
-            var box = new RectangleF(14, y - 6, r.Width - 28, 0);
-            var textArea = new SizeF(box.Width - 24, 400);
-            box.Height = g.MeasureString(warn, fw, textArea).Height + 22;
-            var hot = Gfx.Heat(100);
-            using (var path = Gfx.Rounded(box, 8))
-            using (var fill = new SolidBrush(Color.FromArgb(36, hot)))
-            using (var border = new Pen(hot, 1.4f))
-            {
-                g.FillPath(fill, path);
-                g.DrawPath(border, path);
-            }
-            using var wb = new SolidBrush(Gfx.Text);
-            g.DrawString(warn, fw, wb, new RectangleF(box.X + 12, box.Y + 11, textArea.Width, box.Height - 16));
-            y = box.Bottom + 18;
-        }
         void Row(string n, string v)
         {
             g.DrawString(n, fl, mb, 20, y + 5);
@@ -358,12 +380,15 @@ internal sealed class MainForm : Form
         using var fleg = Gfx.F(Gfx.Ui, 12.5f, FontStyle.Bold);
         var legend = new[] { "Anillo exterior: temperatura", "Interior: uso", "Límite de protección", "La gota se llena con la RAM" };
         float total = legend.Sum(l => g.MeasureString(l, fleg).Width + 22);
+        bool showLegend = total <= r.Width - 32; // en ventanas muy estrechas no cabe: se quita
         float lx = (r.Width - total) / 2;
-        using (var mb0 = new SolidBrush(Gfx.Muted))
-            foreach (var l in legend) { g.DrawString(l, fleg, mb0, lx, 6); lx += g.MeasureString(l, fleg).Width + 22; }
+        if (showLegend)
+            using (var mb0 = new SolidBrush(Gfx.Muted))
+                foreach (var l in legend) { g.DrawString(l, fleg, mb0, lx, 6); lx += g.MeasureString(l, fleg).Width + 22; }
 
         string[] titles = ["Perfil", "Ventiladores", "Batería", "Protección"];
-        float w = (r.Width - 32 - 3 * 14) / 4f, top = 36;
+        float w = (r.Width - 32 - 3 * 14) / 4f, top = showLegend ? 36 : 14;
+        float contentBottom = 0; // lo más bajo que llega el contenido de un módulo, para ajustar el alto del panel
         using var ft = Gfx.F(Gfx.Ui, 15f, FontStyle.Bold);
         using var fbig = Gfx.F(Gfx.Display, 19f);
         using var fp = Gfx.F(Gfx.Ui, 13f, FontStyle.Bold);
@@ -378,24 +403,25 @@ internal sealed class MainForm : Form
             float x = box.X + 18, y = box.Y + 18, maxX = box.Right - 14;
             g.DrawString(titles[i], ft, tb, x, y);
             y += 34;
+            float bottom = y;
             switch (i)
             {
                 case 0: // perfiles, en filas según quepan
-                    float px = x, py = y;
-                    foreach (var (profile, name) in _profiles)
+                    bottom = Flow(g, panel, fp, x, y, maxX, _profiles.Select(p =>
                     {
-                        float pw = g.MeasureString(name, fp).Width + 20;
-                        if (px + pw > maxX && px > x) { px = x; py += 40; }
-                        var target = profile;
-                        px = Pill(g, panel, name, fp, px, py, _profile == profile, () => ProfileRequested?.Invoke(target)) + 8;
-                    }
+                        var target = p.Profile;
+                        return (p.Name, _profile == p.Profile, (Action)(() => ProfileRequested?.Invoke(target)));
+                    }));
                     break;
                 case 1:
-                    g.DrawString(FanModeText, fbig, tb, x - 1, y - 4);
-                    px = Pill(g, panel, "Auto", fp, x, y + 34, _fanMode == FanUiMode.Auto, () => RequestFanMode(FanUiMode.Auto)) + 8;
-                    px = Pill(g, panel, "Manual", fp, px, y + 34, _fanMode == FanUiMode.Manual, () => RequestFanMode(FanUiMode.Manual)) + 8;
-                    if (_curves.Count > 0)
-                        Pill(g, panel, "Curva", fp, px, y + 34, _fanMode == FanUiMode.Curve, () => RequestFanMode(FanUiMode.Curve));
+                    g.DrawString(FitText(g, FanModeText, fbig, maxX - x), fbig, tb, x - 1, y - 4);
+                    var fanPills = new List<(string, bool, Action)>
+                    {
+                        ("Auto", _fanMode == FanUiMode.Auto, () => RequestFanMode(FanUiMode.Auto)),
+                        ("Manual", _fanMode == FanUiMode.Manual, () => RequestFanMode(FanUiMode.Manual)),
+                    };
+                    if (_curves.Count > 0) fanPills.Add(("Curva", _fanMode == FanUiMode.Curve, () => RequestFanMode(FanUiMode.Curve)));
+                    bottom = Flow(g, panel, fp, x, y + 34, maxX, fanPills);
                     break;
                 case 2:
                     var power = SystemInformation.PowerStatus;
@@ -405,23 +431,60 @@ internal sealed class MainForm : Form
                         ? (power.BatteryChargeStatus.HasFlag(BatteryChargeStatus.Charging) ? "cargando" : "enchufado")
                         : "con batería";
                     var pw2 = g.MeasureString(pct, fbig).Width;
-                    g.DrawString(state, fp, mb, x + pw2 + 6, y + 3);
+                    if (x + pw2 + 6 + g.MeasureString(state, fp).Width <= maxX) g.DrawString(state, fp, mb, x + pw2 + 6, y + 3);
                     if (_batterySupported)
+                        bottom = Flow(g, panel, fp, x, y + 34, maxX,
+                        [
+                            ("Máx. 80 %", _limit80 == true, () => BatteryLimitRequested?.Invoke(true)),
+                            ("Máx. 100 %", _limit80 == false, () => BatteryLimitRequested?.Invoke(false)),
+                        ]);
+                    else
                     {
-                        px = Pill(g, panel, "Máx. 80 %", fp, x, y + 34, _limit80 == true, () => BatteryLimitRequested?.Invoke(true)) + 8;
-                        Pill(g, panel, "Máx. 100 %", fp, px, y + 34, _limit80 == false, () => BatteryLimitRequested?.Invoke(false));
+                        g.DrawString("Límite de carga no disponible", fp, mb, new RectangleF(x, y + 40, maxX - x, 40));
+                        bottom = y + 80;
                     }
-                    else g.DrawString("Límite de carga no disponible", fp, mb, x, y + 40);
                     break;
                 case 3:
-                    g.DrawString($"Límites: CPU {FanGuard.MaxCpuTempManual}, GPU {FanGuard.MaxGpuTempManual} °C", fp, tb, x, y);
+                    var areaW = maxX - x;
+                    string limits = $"Límites: CPU {FanGuard.MaxCpuTempManual}, GPU {FanGuard.MaxGpuTempManual} °C";
+                    float lh = g.MeasureString(limits, fp, (int)areaW).Height;
+                    g.DrawString(limits, fp, tb, new RectangleF(x, y, areaW, lh + 2));
                     string guard = _fanMode == FanUiMode.Auto
                         ? "En automático manda el firmware."
                         : "Vigilando: si se pasa, vuelve a automático.";
-                    g.DrawString(guard, fp, mb, new RectangleF(x, y + 28, maxX - x, 40));
+                    float gh = g.MeasureString(guard, fp, (int)areaW).Height;
+                    g.DrawString(guard, fp, mb, new RectangleF(x, y + lh + 10, areaW, gh + 2));
+                    bottom = y + lh + 10 + gh;
                     break;
             }
+            contentBottom = Math.Max(contentBottom, bottom - box.Y);
         }
+
+        // El panel crece o encoge para que quepa el módulo más alto (en ventanas estrechas los botones bajan de fila).
+        float needed = Math.Max(200, top + contentBottom + 18 + 14);
+        int px2 = (int)Math.Ceiling(needed * Gfx.K);
+        if (Math.Abs(px2 - panel.Height) > 2) panel.BeginInvoke(() => panel.Height = px2);
+    }
+
+    /// <summary>Píldoras en filas según quepan; devuelve dónde termina la última fila.</summary>
+    private static float Flow(Graphics g, DrawnPanel panel, Font f, float x, float y, float maxX, IEnumerable<(string Text, bool On, Action Click)> pills)
+    {
+        float px = x, py = y;
+        foreach (var (text, on, click) in pills)
+        {
+            float pw = g.MeasureString(text, f).Width + 20;
+            if (px + pw > maxX && px > x) { px = x; py += 40; }
+            px = Pill(g, panel, text, f, px, py, on, click) + 8;
+        }
+        return py + 32;
+    }
+
+    /// <summary>Recorta con "…" si el texto no cabe en el ancho.</summary>
+    private static string FitText(Graphics g, string s, Font f, float width)
+    {
+        if (g.MeasureString(s, f).Width <= width) return s;
+        while (s.Length > 1 && g.MeasureString(s + "…", f).Width > width) s = s[..^1];
+        return s.TrimEnd() + "…";
     }
 
     /// <summary>Botón tipo píldora; devuelve dónde termina.</summary>
