@@ -12,7 +12,7 @@ Tras leer la revisión, JP prefirió quedarse solo con lo que aporta más por me
 - **Descartado:** aprendizaje y recomendaciones automáticas, grabadora, prueba A/B, PresentMon y ODR. El análisis de abajo se conserva por si algún día se retoma (por ejemplo, la "caja negra").
 - **Aprobado por JP, por si hace falta:** leer las RPM cada 10 s con la ventana cerrada. Hoy no lo necesita nada (era para la grabadora); si una función futura lo usa, hay que reflejarlo en AGENTS.md y medirlo en `coolant.log`.
 
-**2026-12-08:** el punto 1 ya está en código (`Hardware/AutoProfile.cs`, ver estado.md), desactivado hasta la prueba con OK de JP.
+**2026-12-08:** el punto 1 se probó como cambio automático y JP prefirió **solo sugerencias discretas** (reglas por app, carga baja → Equilibrado, batería bajando rápido → Eco): `Hardware/ProfileAdvisor.cs`, ver estado.md. Coolant no cambia el perfil solo.
 
 El resto del documento es la revisión original.
 

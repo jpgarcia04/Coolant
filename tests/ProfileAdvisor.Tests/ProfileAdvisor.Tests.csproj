@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Pruebas de la lógica del perfil automático por app, sin hardware: dotnet run --project tests\AutoProfile.Tests -->
+  <!-- Pruebas de la lógica de las sugerencias de perfil, sin hardware: dotnet run --project tests\ProfileAdvisor.Tests -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
@@ -7,6 +7,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\src\Coolant\Hardware\AutoProfile.cs" Link="AutoProfile.cs" />
+    <Compile Include="..\..\src\Coolant\Hardware\ProfileAdvisor.cs" Link="ProfileAdvisor.cs" />
   </ItemGroup>
 </Project>

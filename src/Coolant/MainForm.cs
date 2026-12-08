@@ -56,14 +56,14 @@ internal sealed class MainForm : Form
     private TimeSpan _startup;
     private string _selfText = "";
     private string? _ecWarning;
-    private bool _autoProfileOn;
-    private string _autoProfileInfo = "desactivado";
+    private (string Profile, string Reason)? _suggestion;
 
     public event Action<PerformanceProfile>? ProfileRequested;
     public event Action<bool, int>? FanRequested; // (manual, porcentaje)
     public event Action<string>? CurveRequested; // nombre de la curva
     public event Action<bool>? BatteryLimitRequested; // true = límite 80 %
-    public event Action? AutoProfileToggleRequested; // perfil automático por app: activar/desactivar
+    public event Action? SuggestionApplied;   // sugerencia de perfil: aplicar (lo decide JP)
+    public event Action? SuggestionDismissed; // sugerencia de perfil: esconder un rato
 
     public bool AllowClose { get; set; }
 
@@ -151,12 +151,11 @@ internal sealed class MainForm : Form
         _alert.Invalidate();
     }
 
-    /// <summary>Perfil automático por app: si está activado y qué hace ahora (p. ej. "EA FC → Rendimiento").</summary>
-    public void SetAutoProfileUi(bool on, string info)
+    /// <summary>Sugerencia de perfil discreta bajo los botones de Perfil (null la quita).</summary>
+    public void SetSuggestion((string Profile, string Reason)? suggestion)
     {
-        if (_autoProfileOn == on && _autoProfileInfo == info) return;
-        _autoProfileOn = on;
-        _autoProfileInfo = info;
+        if (_suggestion == suggestion) return;
+        _suggestion = suggestion;
         InvalidateControls();
     }
 
@@ -425,20 +424,27 @@ internal sealed class MainForm : Form
                         var target = p.Profile;
                         return (p.Name, _profile == p.Profile, (Action)(() => ProfileRequested?.Invoke(target)));
                     }));
-                    // Perfil automático por app: interruptor y qué está haciendo.
-                    float ay = bottom + 8;
-                    float pw = Pill(g, panel, "Por app", fp, x, ay, _autoProfileOn, () => AutoProfileToggleRequested?.Invoke()) + 10;
-                    using (var ab = new SolidBrush(_autoProfileOn ? Gfx.Text : Gfx.Muted))
+                    // Sugerencia discreta (JP la quiere "medio escondida"): una línea apagada con dos enlaces pequeños.
+                    if (_suggestion is { } sug)
                     {
-                        if (maxX - pw >= 60)
-                            g.DrawString(FitText(g, _autoProfileInfo, fp, maxX - pw), fp, ab, pw, ay + 7);
-                        else
+                        using var fs2 = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
+                        using var sb = new SolidBrush(Gfx.Muted);
+                        using var ab = new SolidBrush(Color.FromArgb(200, Accent));
+                        float sy = bottom + 8;
+                        string text = FitText(g, $"Sugerencia: {sug.Profile} · {sug.Reason}", fs2, maxX - x);
+                        g.DrawString(text, fs2, sb, x, sy);
+                        sy += g.MeasureString(text, fs2).Height + 2;
+                        float lx2 = x;
+                        foreach (var (label, act) in new (string, Action)[] { ("Aplicar", () => SuggestionApplied?.Invoke()), ("Ahora no", () => SuggestionDismissed?.Invoke()) })
                         {
-                            g.DrawString(FitText(g, _autoProfileInfo, fp, maxX - x), fp, ab, x, ay + 40);
-                            ay += 26;
+                            var sz2 = g.MeasureString(label, fs2);
+                            var hit = new RectangleF(lx2, sy, sz2.Width, sz2.Height);
+                            g.DrawString(label, fs2, label == "Aplicar" ? ab : sb, lx2, sy);
+                            panel.Hit(hit, act);
+                            lx2 += sz2.Width + 14;
                         }
+                        bottom = sy + 22;
                     }
-                    bottom = ay + 32;
                     break;
                 case 1:
                     g.DrawString(FitText(g, FanModeText, fbig, maxX - x), fbig, tb, x - 1, y - 4);
