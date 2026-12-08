@@ -71,6 +71,11 @@ dotnet run -c Release
   - Reglas de rendimiento nuevas en AGENTS.md.
   - Primera medición en el portátil (15 min, ventana abierta): **~3 consultas/s, media 12 ms, máximo 28 ms, ninguna lenta (≥250 ms)**. El firmware va el ~4 % del tiempo ocupado con Coolant y no hay consultas atascadas: no parece la causa de los tirones.
   - JP (2026-12-07): con Coolant cerrado no hubo tirones; con esta versión, por ahora tampoco, y la tecla NitroSense vuelve a abrir Coolant. Probablemente venían de la versión anterior (el vigilante leyendo todo cada 2 s y el gancho perdido). Si vuelven: LatencyMon con y sin Coolant, y `coolant.log`.
+- 2026-12-08: **los tirones volvieron, también con Coolant cerrado.** LatencyMon dio picos de ~5 ms con Coolant abierto (ISR Wdf01000.sys, DPC winhvr.sys = hipervisor) y 0,7 ms cerrado, pero las dos pruebas no eran comparables (5× más fallos de página duros en la primera). Auditoría del portátil en solo lectura, hecha por otra IA con un prompt preparado aquí:
+  - **Causa principal: memoria agotada** (commit al 96 %, 39,5/41,2 GB con 16 GB de RAM), con 24 000 páginas/s desde el disco y lecturas de C: de 0,55 s de media. Culpables: fuga en `wlanext.exe` (extensión Intel PROSet de 2023, 7,2 GB), Ollama de otra prueba y 13 días sin reiniciar.
+  - **Fuga de identificadores en `AcerCentralService` y `AcerSystemCentralService`** (millones). Medido tras reiniciar: crecen a un ritmo constante de ~250-280/min con y sin Coolant, así que es de Acer y no de Coolant.
+  - JP desactivó la tarea `NitroSenseLauncher` (respaldo XML en su equipo; revertir con `Enable-ScheduledTask -TaskName NitroSenseLauncher`), reinició el servicio WLAN (de 7,2 GB a 5 MB, lecturas de disco a ~0) y reinició el equipo. Después, 25 min con Coolant abierto y cerrado **sin un solo tirón**.
+  - Pendiente: vigilar `wlanext.exe` (si vuelve a crecer, quitar o actualizar PROSet); actualizar el software de Acer; poner los servicios de Acer en manual solo cuando JP deje NitroSense del todo (decisión suya).
   - El registro viejo sin BOM se borra solo la primera vez, para que las tildes salgan bien.
 - 2026-12-07: la app compila sin errores ni avisos en el entorno de Claude (Roslyn 4.11 con los paquetes de referencia de .NET 8 y WindowsDesktop). Aún no probado en el portátil: atajo, icono y tarea programada.
 
