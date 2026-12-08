@@ -38,6 +38,10 @@ SolidCompression=yes
 WizardStyle=modern
 ; Coolant se cierra a mano (ver PrepareToInstall), no con el Gestor de reinicio: así devuelve los ventiladores a automático.
 CloseApplications=no
+#if FileExists(AddBackslash(SourcePath) + "..\LICENSE")
+; Licencia MIT (elegida por JP el 2026-12-08); se muestra si el archivo está en el repo.
+LicenseFile=..\LICENSE
+#endif
 
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
