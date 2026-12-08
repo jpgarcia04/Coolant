@@ -49,3 +49,18 @@ Reglas para que no rompa los objetivos de la visión (menos de 50 MB, nada de ti
 - Ojo: al cerrar la ventana, la memoria de la ventana se libera, pero las librerías de WPF ya cargadas se quedan hasta salir de Coolant. Con la ventana cerrada no vuelve del todo a lo de ahora; el banco lo mide.
 - WPF no funciona con `InvariantGlobalization` (lo usa Coolant hoy): pasar a WPF obliga a quitarlo, y eso también cuesta algo de RAM. El banco lo quita en los dos modos para comparar igual.
 - Plan B si WPF sale caro: seguir en WinForms y dibujar los medidores con SkiaSharp (acelerado por GPU).
+
+## Resultados del banco (2026-12-08, portátil de JP)
+
+Media de varias vueltas, ventana de 1380×860, datos simulados:
+
+| Modo | Arranque | RAM privada abierta | CPU abierta | RAM privada cerrada |
+| --- | --- | --- | --- | --- |
+| WinForms, controles normales | 0,3 s | 16,8 MB | 0,2 % | 17,5 MB |
+| WPF, ventana vacía | 0,7 s | 90 MB | 0 % | 93 MB |
+| WPF, Inicio completo | 16 s* | 179 MB | 4,2 % | 163 MB |
+| WPF, Inicio sin GPU | 16 s* | 58 MB | 8,7 % | 56 MB |
+
+\* Los 16 s solo salen con animaciones (con o sin GPU). La maquetación termina a los 0,6 s, así que casi seguro es un fallo de medida (las animaciones arrancan antes del primer pintado y retrasan `ContentRendered`). No cambia la conclusión.
+
+**Conclusión:** WPF cuesta en este portátil unos 90 MB solo por existir (5 veces Coolant entero) y rompe el objetivo de menos de 50 MB. Las fuentes no son el problema (con Segoe UI sale igual). Propuesta: seguir en WinForms y dibujar a mano medidores, gota y turbinas, y medirlo en el mismo banco antes de tocar la app.
