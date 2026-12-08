@@ -88,11 +88,13 @@ dotnet run -c Release
   - **Preajustes v2** en `FanCurve.cs` (tramo plano al 30 % abajo; Silenciosa menos ruidosa en juego). El `curvas.json` existente no cambia: hay que borrarlo para que se regenere.
   - Script de solo lectura `scripts/probe/12-registrar-curva-fabrica.ps1` (registro en CSV de la curva de Acer en automático por fases) y script de escritura `scripts/escritura/13-barrido-ventiladores.ps1` (RPM y dB por cada %, solo escrituras ya probadas). **Barrido corrido con OK de JP el 2026-12-07**: casi lineal, CPU ≈ 74,7 × % + 421 RPM (2570 al 30 %, 7840 al 100 %), GPU ≈ 65,6 × % + 617 (2478 a 7092); el firmware respeta los valores intermedios (no redondea a decenas); vuelta a automático verificada. Los dB del móvil no valen por debajo del 60 % (fondo 46 dB). Tabla en curvas.md. El script 12 aún no se ha corrido.
 
+- 2026-12-08: **registro de la curva de Acer jugando** (script 12, EA FC 26, Equilibrado, 1 h): Acer no usa una curva sino un escalón, ~48 % CPU / ~46 % GPU entre 55 y 79 °C. CPU 70-79 °C, GPU 55-74 °C, picos de CPU a 99 °C (0,3 % de las lecturas ≥ 90 °C). Equilibrada v2 da lo mismo a esas temperaturas, así que **los preajustes v2 quedan como definitivos**. Detalles en curvas.md, sección 5b.
+
 ## Pendiente
 
 1. Convivencia con NitroSense: hecho (2026-12-07). Sus servicios no pisan nada, y los fallos de su ventana quedan fuera de alcance por decisión de JP. Más adelante, si JP quiere: comprobar si Coolant funciona igual con los servicios de Acer parados (no desinstalar sin su decisión, AGENTS.md regla 5).
 2. Correr `scripts/probe/08-sondear-tabla-ventiladores.ps1` (solo lectura) para ver la firma de la tabla del firmware.
-3. Curvas v3: JP corre el script 12 (solo lectura; mínimo reposo y juego). El 13 ya está hecho. Con eso se recalculan los preajustes (método en curvas.md, sección 5). Después: editor visual de curvas y recordar el modo elegido entre reinicios.
+3. Curvas: preajustes cerrados (v2). Opcional: registrar con un juego que cargue más la GPU y con Rendimiento sin suspensión. Después: editor visual de curvas y recordar el modo elegido entre reinicios.
 4. Tecla Nitro: hecho (Fn+Win sigue funcionando con el gancho activo, probado por JP).
 5. Hacer configurable el atajo (ahora fijo en el código).
 6. Rediseño de la interfaz: **la app ya tiene la ventana nueva** (Inicio y Ventiladores, WinForms + GDI+, ver diseno.md "Cómo está hecho en la app"). Probada por JP el 2026-12-08: aspecto bien, 35 MB, 483 ms de arranque, botones probados. Falta comparar el uso de GPU con el Administrador de tareas jugando. Después: teclado, pestañas Modos/Batería si hacen falta, editor de curvas de la maqueta.
