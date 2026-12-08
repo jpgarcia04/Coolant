@@ -14,7 +14,7 @@
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0F1216">
   <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8-512BD4">
   <img alt="Probado en Acer Nitro V15 ANV15-51" src="https://img.shields.io/badge/probado%20en-ANV15--51-FFB547">
-  <!-- LICENCIA: pendiente de decidir. Cuando haya archivo LICENSE, añadir aquí su insignia. -->
+  <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-4FD8EB"></a>
 </p>
 
 <!--
@@ -156,5 +156,6 @@ Coolant no está afiliado a Acer. Acer, Nitro, Predator y NitroSense son marcas 
 
 ## Licencia
 
-<!-- PENDIENTE: decisión de JP. Añadir el archivo LICENSE y actualizar esta sección y la insignia de arriba. -->
-Pendiente de decidir.
+[MIT](LICENSE). Puedes usar, modificar y redistribuir Coolant libremente manteniendo el aviso de copyright. Se entrega tal cual, sin garantía de ningún tipo.
+
+Las fuentes Manrope y Unbounded que van con la app tienen su propia licencia (SIL Open Font License, en `src/Coolant/Assets/fonts/`).
