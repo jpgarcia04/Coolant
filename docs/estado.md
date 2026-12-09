@@ -126,6 +126,7 @@ dotnet run -c Release
   - Seguridad igual que antes: el latido al vigilante solo sale cuando una lectura termina. Si el firmware se cuelga en una lectura, a los 15 s el vigilante vuelve los ventiladores a automático (si iban en manual), igual que cuando se congelaba la interfaz. Nuevo: a los 10 s se apunta en `coolant.log` y en la caja negra como error de lectura, y la bandeja dice "el firmware no responde".
   - El fondo nuevo se dibuja en otro hilo y se cambia al terminar. Las turbinas giran con una velocidad suavizada (~0,5 s), para que no den acelerones cuando cambian las RPM.
   - Medición: `coolant.log` apunta cada 5 min `ventana: N fotogramas en el Inicio, M tirones (>50 ms), peor X ms`.
+  - De paso: en el editor de curvas, la etiqueta «Automático» de la zona roja pasa a la parte de abajo. Arriba la tapaba el punto de 87 °C (visto en la captura de Ventiladores del README). Abajo no llega ninguna curva, porque no bajan del 30 %.
   - Queda en el hilo de la interfaz: escribir la velocidad cuando la curva la cambia (2 consultas, ~25 ms, como mucho cada 2 s y solo en modo Curva) y la lista de procesos de cada lectura (unos ms). Si la línea `ventana:` sigue mostrando tirones, son lo siguiente que hay que mirar. Mover las escrituras de la curva necesita el OK de JP.
 
 ## Pendiente

@@ -776,10 +776,12 @@ internal sealed class MainForm : Form
         using (var lim = new Pen(Color.FromArgb(180, hot), 1.2f) { DashPattern = [4, 4] }) g.DrawLine(lim, X(limit), a.Y, X(limit), a.Bottom);
         using (var hb = new SolidBrush(Color.FromArgb(230, 255, 138, 110)))
         {
+            // Abajo de la zona: arriba la tapaban los puntos de la curva (cerca del límite suelen ir al 100 %). Abajo no
+            // llega ninguna curva, porque el firmware no baja del 30 %.
             string l = "Automático";
-            float lw = g.MeasureString(l, fax).Width;
-            float lx = X(limit) + 6 + lw <= a.Right ? X(limit) + 6 : X(limit) - 6 - lw;
-            g.DrawString(l, fax, hb, lx, a.Y + 6);
+            var lsz = g.MeasureString(l, fax);
+            float lx = X(limit) + 6 + lsz.Width <= a.Right ? X(limit) + 6 : X(limit) - 6 - lsz.Width;
+            g.DrawString(l, fax, hb, lx, a.Bottom - lsz.Height - 4);
         }
 
         PointF[] Line(IReadOnlyList<(int Temp, int Percent)> c)
