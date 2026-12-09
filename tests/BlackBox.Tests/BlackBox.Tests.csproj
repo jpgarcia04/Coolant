@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pruebas de la caja negra (formato, anillo, agregación), sin hardware ni Windows:
+       dotnet run, con la opción project, en tests\BlackBox.Tests -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Coolant\History\BlackBox.cs" Link="BlackBox.cs" />
+  </ItemGroup>
+</Project>

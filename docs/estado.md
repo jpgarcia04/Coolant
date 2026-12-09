@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-08 (tarde: cierre de la 1.0).
+Última actualización: 2026-12-09 (caja negra ligera, 1.1, en PR).
 
 ## Hecho
 
@@ -112,6 +112,15 @@ dotnet run -c Release
 
 - 2026-12-08: **registro de la curva de Acer jugando** (script 12, EA FC 26, Equilibrado, 1 h): Acer no usa una curva sino un escalón, ~48 % CPU / ~46 % GPU entre 55 y 79 °C. CPU 70-79 °C, GPU 55-74 °C, picos de CPU a 99 °C (0,3 % de las lecturas ≥ 90 °C). Equilibrada v2 da lo mismo a esas temperaturas, así que **los preajustes v2 quedan como definitivos**. Detalles en curvas.md, sección 5b.
 
+- 2026-12-09: **caja negra ligera (1.1)**, en PR, sin probar en el portátil. `History/BlackBox.cs` + pestaña **Historial** (`UI/HistoryPage.cs`).
+  - Qué anota, cada 10 s (una fila de 16 bytes): temperatura de CPU y GPU (máximo del tramo), uso de CPU (media; el mismo `GetSystemTimes` que ya usa el detector de EC), % de RAM (una llamada a Windows), RPM y perfil **solo si la ventana estaba abierta** (con ella cerrada no se leen y no se empiezan a leer), qué hacía Coolant con los ventiladores (auto, manual, curva o curva en pausa, y el % que mandaba), y marcas: aviso de EC, error al leer el firmware (excepción de WMI), NitroSense abierto, lectura completa y arranque o vuelta de suspensión. **Cero consultas nuevas al firmware**: solo recibe lo que `TrayContext.Refresh` ya tenía.
+  - Archivo `%LOCALAPPDATA%\Coolant\historial.bin`, de tamaño fijo (32 + 17 280 × 16 bytes ≈ 270 KB = 48 h a una fila cada 10 s). Es un anillo: nunca crece. En memoria solo las filas pendientes (≤ 6). Escribe cada minuto en un hilo aparte, y además al suspender, al salir, al cerrar sesión o apagar, y cuando salta el aviso de EC. Un corte brusco pierde como mucho el último minuto. Si el archivo está dañado o es de otra versión, empieza uno nuevo; si no se puede escribir (disco lleno, bloqueado), apunta una línea en `coolant.log`, descarta las filas sin acumularlas y reintenta cada 10 min. Con la pantalla apagada o suspendido Coolant no lee (regla de AGENTS.md), así que esos ratos salen como hueco.
+  - Pestaña Historial: rangos 1 h / 6 h / 24 h / 48 h, tres franjas (temperaturas con la línea de 90 °C, uso de CPU + RAM, RPM) y una tira con lo que hacía Coolant; los huecos (Coolant cerrado, suspendido, apagado) salen rayados. Clic o arrastre: valores de ese momento en la línea de arriba. Botón **Exportar CSV** (a Documentos, separador `;`). Los datos se leen solo al abrir la pestaña y se sueltan al salir de ella o al ocultar la ventana; mientras está abierta se relee cada minuto.
+  - Opción "Caja negra (historial)" en la bandeja (activada por defecto; `BlackBox` en `settings.json`). Apagarla deja de anotar, pero no borra lo anotado.
+  - Medición: `coolant.log` apunta cada 5 min `historial: N filas en M escrituras, máx X ms`, y al abrir la pestaña `historial: vista abierta: N filas en X ms, RAM privada A → B MB`. Regla de JP: **como mucho +3 MB de RAM y el arranque sin empeorar** (referencia de la 1.0: ~32 MB, ~444 ms). Si no se cumple, no entra.
+  - Probado aquí: 24 pruebas sin hardware (`tests/BlackBox.Tests`: agregación, anillo con lecturas a trozos, reapertura, archivo dañado o bloqueado, escribe ~1 vez por minuto, releer sin crear arrays nuevos, CSV), también en CI. La pestaña se dibujó a PNG en Linux con datos simulados para revisar el diseño (las fuentes no salían bien allí; falta verla en Windows). Leer 30 h de filas tardó 5 ms.
+  - Descartado a propósito (JP, 2026-12-09): top de procesos, eventos marcados a mano, resúmenes para agentes (MCP aparcado sin fecha).
+
 ## Pendiente
 
 1. Convivencia con NitroSense: hecho (2026-12-07). Sus servicios no pisan nada, y los fallos de su ventana quedan fuera de alcance por decisión de JP. Más adelante, si JP quiere: comprobar si Coolant funciona igual con los servicios de Acer parados (no desinstalar sin su decisión, AGENTS.md regla 5).
@@ -124,6 +133,7 @@ dotnet run -c Release
 8. Editor de curvas arrastrable: hecho en código (2026-12-08), falta probarlo. Recordar el modo: retirado. **Antes de seguir: aclarar los cuelgues del EC** (ver Hecho, 2026-12-08 21:30). Para la 1.0: instalador hecho (PR 14, falta probarlo), README (otro hilo) y licencia (decide JP; propuesta MIT).
 9. **Sugerencias de perfil: hechas en código (2026-12-08), falta probarlas en el portátil** (ver Hecho). Comprobar: con EA FC abierto en Equilibrado sale la sugerencia de Rendimiento; 5 min en reposo en Rendimiento sugiere Equilibrado; "Ahora no" la esconde; y que no salgan sugerencias absurdas en el uso normal (si salen, ajustar umbrales).
 10. Después de la 1.0 (decidido por JP el 2026-12-08, ver [propuestas/asesor-y-mcp.md](propuestas/asesor-y-mcp.md)): **perfil por app con reglas puestas por JP** (cambio de perfil automático: necesita su OK y una prueba antes de activarlo) y **MCP fase 1** (`coolant-mcp.exe` + named pipe; confirmación y límite dentro de Coolant). Descartados: asesor que aprende, grabadora, A/B, PresentMon y ODR.
+11. **Caja negra (1.1): probarla en el portátil** (PR de 2026-12-09). Comprobar: RAM y arranque como antes (≤ +3 MB, arranque ~444 ms; comparar con la opción de la bandeja apagada si hay dudas), la línea `historial: vista abierta` de `coolant.log` al abrir la pestaña, que tras suspender o apagar y volver se vean los huecos rayados y la marca de arranque, y que el resumen `wmi:` de `coolant.log` no cambie. La versión del `.csproj` sigue en 1.0.0: subirla a 1.1.0 después de etiquetar la 1.0.
 
 ## Decisiones
 
@@ -138,6 +148,7 @@ dotnet run -c Release
 - 2026-12-08: temperaturas y RPM se quedan en enteros (el EC no da más precisión). El % de uso sigue al Administrador de tareas de Windows 11 24H2+: CPU por tiempo ocupado (`GetSystemTimes`), GPU por el motor más ocupado; los dos cada 1 s.
 - 2026-12-08: Coolant no vuelve a poner el modo de ventiladores al arrancar ni al despertar (retirado tras el segundo cuelgue del EC); al arrancar, siempre automático. Al iniciar con Windows espera 3 min antes de hablar con el firmware.
 - 2026-12-08: de las dos propuestas (asesor y MCP) solo se harán perfil por app con reglas de JP y MCP fase 1, después de la 1.0. JP aprueba leer RPM cada 10 s con la ventana cerrada si alguna función lo necesita (hoy ninguna).
+- 2026-12-09: MCP aparcado sin fecha. Caja negra ligera como 1.1: solo lo que Coolant ya lee, sin consultas nuevas al EC, sin top de procesos, vista que solo carga al abrirla; regla dura de JP: +≤3 MB de RAM y arranque sin empeorar, o no entra.
 
 ## Preguntas abiertas
 

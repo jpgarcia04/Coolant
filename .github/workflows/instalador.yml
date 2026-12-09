@@ -26,6 +26,7 @@ jobs:
         run: |
           dotnet run --project tests/ProfileAdvisor.Tests -c Release
           dotnet run --project tests/FanEditor.Tests -c Release
+          dotnet run --project tests/BlackBox.Tests -c Release
 
       - name: Publicar Coolant (autocontenido, win-x64)
         run: dotnet publish src/Coolant -c Release -r win-x64 --self-contained true -o publish

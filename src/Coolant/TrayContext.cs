@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Coolant.Hardware;
+using Coolant.History;
 using Coolant.Platform;
 using Coolant.UI;
 
@@ -48,6 +49,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
     private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
     private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
+    // Caja negra (1.1): anota cada 10 s lo que ya se lee, sin consultas nuevas al firmware. Ver History/BlackBox.cs.
+    private readonly BlackBox _blackBox = new(BlackBox.DefaultPath);
+    private readonly ToolStripMenuItem _blackBoxItem = new() { Text = "Caja negra (historial)" };
 
     // Sugerencias de perfil (reglas por app de JP, carga baja, batería): Coolant nunca cambia el perfil solo.
     private readonly ProfileAdvisor _advisor = new(Environment.ProcessorCount);
@@ -89,6 +93,13 @@ internal sealed class TrayContext : ApplicationContext
         _form.ProfileRequested += OnProfileRequested;
         _form.FanRequested += (manual, percent) => OnFanRequested(manual, percent);
         _form.CurveEdited += OnCurveEdited;
+        _form.HistorySource = _blackBox.ReadInto;
+        _form.HistoryExportRequested += ExportHistory;
+        _blackBox.Failed += msg => FanWatchdog.Log($"historial: no se pudo escribir {_blackBox.FilePath} ({msg}); se reintenta cada 10 min");
+        // Apagar o cerrar sesión: que no se pierda el último minuto (las dos vías, como FanGuard: según cómo se cierre
+        // Windows llega una u otra).
+        Microsoft.Win32.SystemEvents.SessionEnding += OnSessionEnding;
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
         // Lo último que eligió JP se ve en la ventana. No se vuelve a poner solo: al arrancar los ventiladores quedan en
         // automático (2026-12-08: retirado tras el segundo cuelgue del EC, que pasó justo al arrancar).
         _form.SetManualPercent(_settings.FanPercent);
@@ -148,6 +159,15 @@ internal sealed class TrayContext : ApplicationContext
             _settings.Save();
         };
         menu.Items.Add(_splashItem);
+        _blackBoxItem.Checked = _settings.BlackBox;
+        _blackBoxItem.Click += (_, _) =>
+        {
+            _settings.BlackBox = _blackBoxItem.Checked = !_blackBoxItem.Checked;
+            _settings.Save();
+            if (!_settings.BlackBox) _blackBox.Flush(closeBucket: true); // lo anotado se queda; solo deja de anotar
+            else _blackBox.MarkStart();
+        };
+        menu.Items.Add(_blackBoxItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
@@ -178,7 +198,11 @@ internal sealed class TrayContext : ApplicationContext
 
         _resumeDelay.Tick += (_, _) => OnResumeDelayElapsed();
 
-        _statsTimer.Tick += (_, _) => FanWatchdog.Log(CallStats.TakeSummary());
+        _statsTimer.Tick += (_, _) =>
+        {
+            FanWatchdog.Log(CallStats.TakeSummary());
+            if (_settings.BlackBox) FanWatchdog.Log(_blackBox.TakeSummary());
+        };
         _statsTimer.Start();
         _hookRefresh.Tick += (_, _) =>
         {
@@ -241,6 +265,8 @@ internal sealed class TrayContext : ApplicationContext
             _suspended = true;
             _timer.Stop();
             _advisor.Pause();
+            _blackBox.Flush(closeBucket: true); // unos bytes; por si no se despierta bien
+            _blackBox.MarkStart();
             if (_fans.ManualActive)
             {
                 if (_curves.Active is not null) _curves.Pause();
@@ -620,6 +646,7 @@ internal sealed class TrayContext : ApplicationContext
                 if (_curves.Active is not null) _form.SetCurveInfo("en pausa (NitroSense abierto)");
                 Notify("NitroSense está abierto: Coolant se aparta (ventiladores en automático) hasta que lo cierres.", ToolTipIcon.Info);
             }
+            RecordBlackBox(null, BlackBox.FlagNitroSense);
             return;
         }
         bool justReturned = _yieldingToNitroSense;
@@ -630,7 +657,13 @@ internal sealed class TrayContext : ApplicationContext
         // Con la ventana cerrada basta con las temperaturas (y el modo de ventiladores si Coolant los
         // controla): menos consultas al firmware.
         try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
-        catch (Exception ex) { _tray.Text = "Coolant: error de lectura"; Debug.WriteLine(ex); return; }
+        catch (Exception ex)
+        {
+            _tray.Text = "Coolant: error de lectura";
+            Debug.WriteLine(ex);
+            RecordBlackBox(null, BlackBox.FlagReadError); // si el firmware deja de responder, que quede anotado
+            return;
+        }
 
 
         bool curve = _curves.Active is not null;
@@ -689,8 +722,55 @@ internal sealed class TrayContext : ApplicationContext
         string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
 
+        RecordBlackBox(s, _form.Visible ? BlackBox.FlagFull : (byte)0);
         UpdateSuggestion(s);
         if (_form.Visible) _form.UpdateSensors(s);
+    }
+
+    /// <summary>
+    /// Caja negra: una línea con lo que esta lectura ya trae (temperaturas; RPM y perfil solo si fue completa, con la
+    /// ventana abierta), el uso de CPU que ya se calculó para el detector de EC, la RAM (una llamada a Windows) y lo que
+    /// hacía Coolant. Ninguna consulta al firmware. Sin lectura (NitroSense abierto o error de WMI) se anota solo el estado.
+    /// </summary>
+    private void RecordBlackBox(SensorSnapshot? s, byte flags)
+    {
+        if (!_settings.BlackBox) return;
+        byte mode = _curves.Active is not null ? (_curves.Paused ? BlackBox.FanCurvePaused : BlackBox.FanCurve)
+                  : _fans.ManualActive ? BlackBox.FanManual : BlackBox.FanAuto;
+        int? percent = mode switch
+        {
+            BlackBox.FanCurve => Math.Max(_curves.CpuPercent, _curves.GpuPercent),
+            BlackBox.FanManual => _settings.FanPercent,
+            _ => null,
+        };
+        bool full = s is not null && (flags & BlackBox.FlagFull) != 0;
+        if (_ecHang.Suspected) flags |= BlackBox.FlagEcSuspect;
+        bool due = _blackBox.Sample(DateTime.UtcNow, s?.CpuTemp, s?.GpuTemp, s is null ? null : _lastCpuLoad,
+            SystemStats.RamPercentNow(), full ? s?.CpuFanRpm : null, full ? s?.GpuFanRpm : null,
+            full && s?.Profile is PerformanceProfile p ? (byte)p : null, mode, percent, flags);
+        if (due) _blackBox.FlushInBackground();
+    }
+
+    private void OnSessionEnding(object? sender, Microsoft.Win32.SessionEndingEventArgs e) => _blackBox.Flush(closeBucket: true);
+    private void OnProcessExit(object? sender, EventArgs e) => _blackBox.Dispose();
+
+    /// <summary>Historial a CSV en Documentos (para mirarlo en Excel o pasárselo a quien ayude a diagnosticar).</summary>
+    private void ExportHistory()
+    {
+        var rows = _blackBox.ReadAll();
+        if (rows.Count == 0) { Notify("La caja negra aún no tiene nada anotado.", ToolTipIcon.Info); return; }
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            $"coolant-historial-{DateTime.Now:yyyy-MM-dd-HHmm}.csv");
+        try
+        {
+            File.WriteAllText(path, HistoryCsv.Build(rows, p => ProfileName((PerformanceProfile)p)), new System.Text.UTF8Encoding(true));
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false })?.Dispose();
+            Notify($"Historial exportado: {Path.GetFileName(path)} (en Documentos).", ToolTipIcon.Info);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Notify($"No se pudo exportar el historial: {ex.Message}", ToolTipIcon.Warning);
+        }
     }
 
     /// <summary>
@@ -706,6 +786,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             case EcHangDetector.Change.Suspected:
                 _curves.HoldSpeed = true;
+                _blackBox.FlushInBackground(); // que quede en disco lo de antes del aviso
                 FanWatchdog.Log($"coolant: EC sospechoso de estar colgado: {_ecHang.Reason}");
                 _form.SetEcWarning(EcWarningText());
                 Notify(EcWarningText(), ToolTipIcon.Warning);
@@ -777,6 +858,9 @@ internal sealed class TrayContext : ApplicationContext
         _statsTimer.Stop();
         _hookRefresh.Stop();
         FanWatchdog.Log(CallStats.TakeSummary());
+        Microsoft.Win32.SystemEvents.SessionEnding -= OnSessionEnding;
+        AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+        _blackBox.Dispose(); // escribe lo pendiente
         _heartbeat.Dispose();
         _learnTimeout.Stop();
         _nitroKey.Dispose();
