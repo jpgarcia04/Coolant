@@ -20,7 +20,7 @@ Revisión a fondo antes de abrir el repositorio: protección de los ventiladores
 
 ### Cambiado
 
-- **.NET 10** (con soporte hasta noviembre de 2028). .NET 8 dejó de tener soporte el 10 de noviembre de 2026. El instalador lo sigue llevando dentro: no hay que instalar nada aparte.
+- **.NET 10** (con soporte hasta noviembre de 2028). .NET 8 dejó de tener soporte el 10 de noviembre de 2026. El instalador lo sigue llevando dentro: no hay que instalar nada aparte. Coste: unos 4 MB más de RAM (~40 MB con la ventana abierta); el arranque no cambia.
 - **La espera de 3 minutos se ve.** Al iniciar con Windows aparece el icono en la bandeja desde el primer segundo, con la cuenta atrás. Si abres Coolant durante la espera, la ventana sale al terminarla; *Salir* lo cierra, y el instalador también puede cerrarlo. Antes no se veía nada en esos 3 minutos.
 - **Números más claros:** RPM sin separador de miles ("4350 rpm") y decimales con el separador de tu región.
 - **`coolant.log` más útil:** los errores se apuntan con su detalle, y al pasar de 256 KB el registro se guarda como `coolant.old.log` y empieza de nuevo.

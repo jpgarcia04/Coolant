@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Control de ventiladores, perfiles y batería para portátiles Acer Nitro.</b><br>
-  Una alternativa ligera a NitroSense: abre en medio segundo y ocupa unos 32 MB.
+  Una alternativa ligera a NitroSense: abre en medio segundo y ocupa unos 40 MB.
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ NitroSense hace su trabajo, pero tarda en abrir, a veces se queda colgado y pesa
 | | NitroSense | Coolant |
 | --- | --- | --- |
 | Hasta ver la ventana | ~1,8 s | **~0,45 s** |
-| RAM privada con la ventana abierta | ~612 MB (4 procesos) | **~32 MB** (1 proceso) |
+| RAM privada con la ventana abierta | ~612 MB (4 procesos) | **~40 MB** (1 proceso) |
 | En segundo plano | 17 servicios de Acer, ~220 MB | Un icono en la bandeja |
 
 Coolant habla con el portátil por **las mismas funciones WMI de Acer que usa NitroSense**. No instala drivers ni servicios, no toca el EC y no toca la BIOS.
@@ -139,7 +139,7 @@ dotnet run --project tests\BlackBox.Tests
 
 ### Cómo está hecho
 
-- C# / .NET 10 con WinForms, y la interfaz **dibujada a mano con GDI+**: WPF ocupaba ~180 MB solo con la pantalla de Inicio; así se queda en ~32 MB. Detalles en [docs/diseno.md](docs/diseno.md).
+- C# / .NET 10 con WinForms, y la interfaz **dibujada a mano con GDI+**: WPF ocupaba ~180 MB solo con la pantalla de Inicio; así se queda en ~40 MB. Detalles en [docs/diseno.md](docs/diseno.md).
 - `src/Coolant/Hardware/`: todo lo que habla con el firmware por WMI (perfiles, ventiladores, batería, curvas, vigilante, detector de EC).
 - `src/Coolant/Platform/`: Windows (atajo global, tecla NitroSense, tarea de inicio, uso de CPU/GPU/RAM, suspensión).
 - `src/Coolant/History/`: la caja negra (historial de 48 h).

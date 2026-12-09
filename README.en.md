@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Fan, performance profile and battery control for Acer Nitro laptops.</b><br>
-  A lightweight NitroSense alternative: opens in half a second and uses about 32 MB.
+  A lightweight NitroSense alternative: opens in half a second and uses about 40 MB.
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@ NitroSense does its job, but it is slow to open, sometimes freezes and is heavy.
 | | NitroSense | Coolant |
 | --- | --- | --- |
 | Time to window | ~1.8 s | **~0.45 s** |
-| Private RAM with the window open | ~612 MB (4 processes) | **~32 MB** (1 process) |
+| Private RAM with the window open | ~612 MB (4 processes) | **~40 MB** (1 process) |
 | In the background | 17 Acer services, ~220 MB | A tray icon |
 
 Coolant talks to the laptop through **the same Acer WMI functions NitroSense uses**. It installs no drivers or services, doesn't touch the EC and doesn't touch the BIOS.
@@ -141,7 +141,7 @@ dotnet run --project tests\BlackBox.Tests
 
 ### How it's built
 
-- C# / .NET 10 with WinForms, and the interface **hand-drawn with GDI+**: WPF took ~180 MB with just the home screen; this way it stays around 32 MB. Details (in Spanish) in [docs/diseno.md](docs/diseno.md).
+- C# / .NET 10 with WinForms, and the interface **hand-drawn with GDI+**: WPF took ~180 MB with just the home screen; this way it stays around 40 MB. Details (in Spanish) in [docs/diseno.md](docs/diseno.md).
 - `src/Coolant/Hardware/`: everything that talks to the firmware over WMI (profiles, fans, battery, curves, watchdog, EC detector).
 - `src/Coolant/Platform/`: Windows integration (global shortcut, NitroSense key, startup task, CPU/GPU/RAM load, sleep).
 - `src/Coolant/History/`: the black box (48 h history).
