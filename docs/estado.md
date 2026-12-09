@@ -1,6 +1,8 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-09 (Coolant 1.1.0: caja negra y turbinas sin tirones).
+Última actualización: 2026-12-09 (revisión antes de hacer público el repo; Coolant 1.2.0 en PR, falta probarla en el portátil).
+
+Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
 ## Hecho
 
@@ -18,7 +20,7 @@
 
 Compilar y ejecutar (en el portátil, PowerShell como admin):
 ```powershell
-winget install Microsoft.DotNet.SDK.8   # si no lo tienes
+winget install Microsoft.DotNet.SDK.10   # si no lo tienes (hasta la 1.1, .NET 8)
 cd src\Coolant
 dotnet run -c Release
 ```
@@ -132,6 +134,20 @@ dotnet run -c Release
 
 - 2026-12-09: **Coolant 1.0.0 publicada.** La etiqueta `v1.0.0` está sobre main `1f671df`, con el README y las capturas, y la Release privada tiene `Coolant-Setup.exe`. La subió JP desde su portátil, porque desde el entorno de Claude no se pueden subir etiquetas. Ojo: la Release la crea el workflow con `gh release create`, así que hay que subir solo la etiqueta. Si se crea la Release a mano en GitHub, el workflow falla.
 
+- 2026-12-09: **revisión crítica antes de hacer público el repo**: código, lógica, UX, scripts, CI, instalador y documentación (informe aparte para JP). Decisiones de JP:
+  - Su nombre y su correo en los commits se quedan (ya son públicos en su perfil): no se reescribe la historia.
+  - **No se publica ni se promociona nada con huecos conocidos**, sobre todo de seguridad. Todo arreglado y probado en el portátil antes de hacer público el repo.
+  - OK explícito para hacerlo en un solo PR, que él prueba de una vez: los 4 huecos de protección de los ventiladores, el bloqueo de Manual y curvas en modelos no probados y el paso a .NET 10.
+- 2026-12-09: **Coolant 1.2.0 en PR, sin probar en Windows ni en el portátil.** Lo que nota el usuario está en [CHANGELOG.md](../CHANGELOG.md). Para retomarlo:
+  - Huecos de protección arreglados. (1) Si al arrancar los ventiladores estaban en manual, Coolant solo cambiaba la interfaz y decía "Vigilando" sin `FanGuard` armado: ahora `RestoreAuto()` y, si el firmware no deja, `AdoptManual()` (arma `FanGuard` y el vigilante) y avisa. (2) El latido al vigilante salía aunque la lectura fallara: ahora solo tras una lectura buena, y con manual o curva, 3 errores seguidos (~6 s) devuelven los ventiladores a automático. (3) Una temperatura `null` contaba como 0 °C en `FanGuard`, así que el límite no podía saltar: ahora `Hardware/ManualTempCheck.cs` (lógica pura, con pruebas) vuelve a automático tras 2 lecturas seguidas sin temperatura, salvo con el aviso de EC activo, donde la curva mantiene la velocidad como antes. La GPU apagada da 0 °C, no `null`, así que no dispara esto. (4) `BatteryWmi` consultaba el firmware fuera del cerrojo `AcerWmi.FirmwareGate`: ahora dentro.
+  - Modelos no probados: `Hardware/ModelSupport.cs` lee el modelo del registro (`HKLM\HARDWARE\DESCRIPTION\System\BIOS\SystemProductName`; en el portátil de JP, "Nitro ANV15-51") y solo el ANV15-51 está en la lista. En otro modelo, Manual y curvas piden confirmación (por defecto No) y la respuesta se guarda en `settings.json` (`UntestedModelFanControl`). Cómo añadir un modelo: CONTRIBUTING.md.
+  - .NET 10 (LTS hasta noviembre de 2028; .NET 8 sin soporte desde el 10-11-2026): app, pruebas y `tools/banco-ui`, `System.Management` 10.0.16 y CI con el SDK 10.0.x. Resuelto el aviso nuevo WFO1000 en `MainForm`. Falta medir RAM y arranque en el portátil (referencia de la 1.1: ~34 MB, 436 ms); el README sigue diciendo ~32 MB y ~0,45 s hasta medirlo.
+  - Resto: los `catch` que solo hacían `Debug.WriteLine` (invisible) apuntan en `coolant.log`, que pasa a `coolant.old.log` a los 256 KB; `Autostart` escribe el XML en un temporal con nombre aleatorio junto al .exe (en Program Files solo escriben los administradores; si Coolant no está ahí, en %TEMP%), lo comprueba y lo tiene abierto mientras `schtasks` lo lee, lanza `schtasks`, el Bloc de notas y el Explorador por su ruta completa, compara Program Files con separador y corta `schtasks` a los 15 s; el instalador ya no deja elegir carpeta (`DisableDirPage=yes`) y `--autostart on` no crea la tarea fuera de Program Files; espera de 3 min con icono (`StartupWait.cs`), que el instalador puede cerrar con `--exit`; DLL solo de System32 (`AssemblyInfo.cs`); guardado atómico de ajustes y curvas (`Platform/AtomicFile.cs`); RPM sin separador de miles y decimales con el separador de la región (`UI/Num.cs`: con `InvariantGlobalization` salía "4,350 rpm"); versión en el menú de la bandeja; textos de la app sin referencias a JP.
+  - Scripts: sus `.txt` guardaban el encabezado de `Start-Transcript`, con el nombre de usuario y el del equipo, y CONTRIBUTING pide adjuntarlos en issues públicos. Ahora `Stop-Log` lo quita al terminar, también si el script falla (antes, un error dejaba la transcripción grabando la consola). No cambia nada de lo que leen o escriben.
+  - CI: el paso de pruebas solo miraba el código de salida de la última; ahora cada una. Permisos mínimos, acciones con Node 24, Inno Setup fijado a la 6, la etiqueta tiene que coincidir con la versión del csproj, y la Release lleva las notas de CHANGELOG.md y `SHA256SUMS.txt`. Nuevo: `Coolant.sln`, `tests/FanCurve.Tests`, CONTRIBUTING.md, SECURITY.md, CHANGELOG.md y plantillas de issue y de PR.
+  - Probado aquí (Linux, SDK 10.0.115): la app compila sin avisos y pasan las 4 baterías de pruebas (106 comprobaciones: FanCurve 38, ProfileAdvisor 27, BlackBox 24, FanEditor 17).
+  - Fuera a propósito: DPI distinto del 100 % (solo si JP ve algo raro), mutex global entre sesiones de Windows y atajos de teclado en la ventana.
+
 ## Pendiente
 
 1. Convivencia con NitroSense: hecho (2026-12-07). Sus servicios no pisan nada, y los fallos de su ventana quedan fuera de alcance por decisión de JP. Más adelante, si JP quiere: comprobar si Coolant funciona igual con los servicios de Acer parados (no desinstalar sin su decisión, AGENTS.md regla 5).
@@ -145,6 +161,8 @@ dotnet run -c Release
 9. **Sugerencias de perfil: hechas en código (2026-12-08), falta probarlas en el portátil** (ver Hecho). Comprobar: con EA FC abierto en Equilibrado sale la sugerencia de Rendimiento; 5 min en reposo en Rendimiento sugiere Equilibrado; "Ahora no" la esconde; y que no salgan sugerencias absurdas en el uso normal (si salen, ajustar umbrales).
 10. Después de la 1.0 (decidido por JP el 2026-12-08, ver [propuestas/asesor-y-mcp.md](propuestas/asesor-y-mcp.md)): **perfil por app con reglas puestas por JP** (cambio de perfil automático: necesita su OK y una prueba antes de activarlo) y **MCP fase 1** (`coolant-mcp.exe` + named pipe; confirmación y límite dentro de Coolant). Descartados: asesor que aprende, grabadora, A/B, PresentMon y ODR.
 11. **Caja negra (1.1): seguir vigilando** que tras suspender o apagar y volver se vean los huecos rayados y la marca de arranque (aún no visto en el portátil).
+12. **1.2.0: probarla en el portátil** con el plan del PR (RAM y arranque con .NET 10, espera de 3 min con icono, Iniciar con Windows, Manual con la GPU dormida, manual al arrancar, límite de carga, números). Después: merge y etiqueta `v1.2.0`, subida desde el portátil.
+13. Al hacer público el repo (lo hace JP): activar *Private vulnerability reporting* (Settings → Code security), que es lo que enlaza SECURITY.md. Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
 
 ## Decisiones
 
@@ -159,6 +177,7 @@ dotnet run -c Release
 - 2026-12-08: temperaturas y RPM se quedan en enteros (el EC no da más precisión). El % de uso sigue al Administrador de tareas de Windows 11 24H2+: CPU por tiempo ocupado (`GetSystemTimes`), GPU por el motor más ocupado; los dos cada 1 s.
 - 2026-12-08: Coolant no vuelve a poner el modo de ventiladores al arrancar ni al despertar (retirado tras el segundo cuelgue del EC); al arrancar, siempre automático. Al iniciar con Windows espera 3 min antes de hablar con el firmware.
 - 2026-12-08: de las dos propuestas (asesor y MCP) solo se harán perfil por app con reglas de JP y MCP fase 1, después de la 1.0. JP aprueba leer RPM cada 10 s con la ventana cerrada si alguna función lo necesita (hoy ninguna).
+- 2026-12-09: el correo de JP en los commits se queda. No se publica con huecos conocidos. Manual y curvas, bloqueados en modelos no probados (lista en `Hardware/ModelSupport.cs`). .NET 10.
 - 2026-12-09: MCP aparcado sin fecha. Caja negra ligera como 1.1: solo lo que Coolant ya lee, sin consultas nuevas al EC, sin top de procesos, vista que solo carga al abrirla; regla dura de JP: +≤3 MB de RAM y arranque sin empeorar, o no entra.
 
 ## Preguntas abiertas

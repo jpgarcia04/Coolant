@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/jpgarcia04/coolant/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/jpgarcia04/coolant?label=download&color=4FD8EB"></a>
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0F1216">
-  <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8-512BD4">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4">
   <img alt="Tested on Acer Nitro V15 ANV15-51" src="https://img.shields.io/badge/tested%20on-ANV15--51-FFB547">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-4FD8EB"></a>
 </p>
@@ -48,12 +48,13 @@ Coolant talks to the laptop through **the same Acer WMI functions NitroSense use
 - **Fans in Auto, Manual or Curve mode.**
   - Manual: fixed speed from 30 to 100 %.
   - Curve: each fan follows its own temperature (CPU and GPU separately). Three presets (Quiet, Balanced, Aggressive) and a **drag-and-drop editor** to make your own, with the live operating point.
-  - **Protection always on:** if the CPU reaches 90 °C or the GPU 85 °C, the firmware takes over again. On exit, sign-out or sleep, the fans go back to auto.
-- **Watchdog.** While the fans are in manual or curve mode, a separate process watches Coolant. If Coolant crashes or stops responding, it puts the fans back to auto.
+  - **Protection always on:** in Manual or Curve mode, if the CPU reaches 90 °C or the GPU 85 °C, or if Coolant can no longer read the temperatures, the firmware takes over again. On exit, sign-out or sleep, the fans go back to auto.
+- **Watchdog.** While the fans are in manual or curve mode, a separate process watches Coolant. If Coolant crashes or stops responding, it puts the fans back to auto within about 15 s.
 - **80 % / 100 % charge limit.** One click, or the global shortcut **Ctrl+Alt+Shift+B**, to switch between protecting the battery at home and charging it fully before you leave.
 - **NitroSense key.** Optional: the dedicated key on the keyboard opens Coolant instead of NitroSense. Turn it off and it opens NitroSense again.
 - **Profile suggestions, never automatic changes.** A subtle line in the window: "5 minutes in Performance with almost no load, Balanced?", or a rule you set for a game. You decide whether to apply it. Coolant **never changes the profile on its own**.
 - **Stuck-EC detector.** If the laptop's embedded controller starts reporting impossible data (CPU at 25 °C under load, fans stopped with a hot CPU), Coolant warns you and tells you what to do. See [Known issues](#known-issues).
+- **History (black box).** Keeps the last 48 h of temperatures, load and fan mode in a fixed ~270 KB file, with no extra firmware queries. The History tab (Historial) shows it as charts and exports it to CSV: handy to see what happened when something felt off.
 - **Start with Windows** in the tray, without a UAC prompt on every boot.
 - **Actually lightweight.** With the window closed it only reads what it needs, and it stays idle during sleep, with the screen off or while NitroSense is open.
 
@@ -68,18 +69,20 @@ Coolant talks to the laptop through **the same Acer WMI functions NitroSense use
 | **Acer Nitro V15 ANV15-51** (i5-13420H, RTX 4050) | ✅ Fully tested: sensors, profiles, fans, battery and NitroSense key |
 | Other Nitro / Predator | ❓ Untested |
 
-Other Acer laptops with NitroSense use the same WMI interface (`AcerGamingFunction`), so it **may** work, but it hasn't been verified. Coolant only shows the profiles the firmware reports. If you try it on another model, please open an [issue](https://github.com/jpgarcia04/coolant/issues) with the exact model, BIOS version and what works and what doesn't: that's the best way to grow this list.
+Other Acer laptops with NitroSense use the same WMI interface (`AcerGamingFunction`), so it **may** work, but it hasn't been verified. Coolant only shows the profiles the firmware reports, and on an untested model **Manual mode and curves are locked** until you enable them yourself (it asks the first time): they use the ANV15-51 fan IDs, which may differ on other models. If you try it on another model, please open a [compatibility report](https://github.com/jpgarcia04/coolant/issues/new?template=compatibilidad.yml): that's the best way to grow this list. How to do it: [CONTRIBUTING.md](CONTRIBUTING.md#english).
 
 ## Installation
 
 1. Download **`Coolant-Setup.exe`** from the [latest release](https://github.com/jpgarcia04/coolant/releases/latest).
 2. Run it. Windows will ask for administrator permission: Coolant needs it to talk to the firmware, just like NitroSense.
-3. It installs to `C:\Program Files\Coolant`, with a Start menu shortcut (and a desktop one if you tick it). The **Start Coolant with Windows** box is ticked by default: it starts in the tray, with no UAC prompt.
+3. It installs to `C:\Program Files\Coolant`, with a Start menu shortcut (and a desktop one if you tick it). The **Start Coolant with Windows** box is ticked by default: it starts in the tray, with no UAC prompt. After sign-in it waits 3 minutes before talking to the firmware (see [Known issues](#known-issues)); meanwhile the tray icon shows the countdown.
 4. The drop icon appears next to the clock. From its menu you can turn on the NitroSense key option.
+
+**The installer isn't signed yet**, so Windows SmartScreen may warn about an "unknown publisher". Every release lists the SHA-256 of `Coolant-Setup.exe` so you can check it's the original: `Get-FileHash .\Coolant-Setup.exe` must show the same value (more in [SECURITY.md](SECURITY.md#english)).
 
 **Requirements:** 64-bit Windows 10 or 11 (tested on Windows 11) and an Acer laptop with NitroSense (see [Supported models](#supported-models)). No need to install .NET: the installer includes it.
 
-**Updating or uninstalling:** run the new installer over the old one, or uninstall from *Settings > Apps*. Either way Coolant closes cleanly and leaves the fans in auto. Your settings stay in `%LOCALAPPDATA%\Coolant\` (`settings.json`, `curvas.json`, `perfiles-por-app.json` and the `coolant.log` log); delete that folder by hand if you don't want them.
+**Updating or uninstalling:** run the new installer over the old one, or uninstall from *Settings > Apps*. Either way Coolant closes cleanly and leaves the fans in auto. Your settings stay in `%LOCALAPPDATA%\Coolant\` (`settings.json`, `curvas.json`, `perfiles-por-app.json`, the `historial.bin` history and the `coolant.log` log, with its previous copy `coolant.old.log`); delete that folder by hand if you don't want them.
 
 **You don't need to uninstall NitroSense.** They can coexist: Acer's services don't override the profile, charge limit or fan settings Coolant applies. If you open the NitroSense window, Coolant puts the fans in auto and steps aside until you close it.
 
@@ -89,8 +92,9 @@ Coolant controls the fans of a real laptop, so it was built with strict rules yo
 
 - **It only uses Acer's WMI functions**, the same ones NitroSense uses. It never writes directly to the embedded controller (EC), uses no memory or port access drivers (WinRing0, RW-Everything...) and **never touches the BIOS or firmware**.
 - **Every function that writes was first tested together with its way back.** For the fans, the way back is the firmware's auto mode, and it backs everything: temperature limits, exit, sleep and the watchdog.
-- **Always auto on startup.** Coolant doesn't reapply a manual mode or curve when the laptop boots or wakes.
+- **Always auto on startup.** Coolant doesn't reapply a manual mode or curve when the laptop boots or wakes, and if it finds the fans in manual when it starts, it puts them back to auto.
 - Even so, **use it at your own risk**. It's a personal project, not affiliated with or endorsed by Acer, and it has only been tested on one model.
+- Found a security issue? Please report it privately, as explained in [SECURITY.md](SECURITY.md#english).
 
 ## Known issues
 
@@ -102,7 +106,7 @@ Coolant controls the fans of a real laptop, so it was built with strict rules yo
 
 ## Building from source
 
-You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows.
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows. `Coolant.sln` opens the app and the tests in Visual Studio or Rider.
 
 ```powershell
 git clone https://github.com/jpgarcia04/coolant
@@ -122,28 +126,31 @@ dotnet publish src\Coolant -c Release -r win-x64 --self-contained true -o publis
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\coolant.iss   # → installer\Output\Coolant-Setup.exe
 ```
 
-GitHub Actions builds it automatically (`.github/workflows/instalador.yml`) on every PR and push to `main`, and publishes it to Releases when a `v*` tag is pushed.
+GitHub Actions runs the tests and builds the installer (`.github/workflows/instalador.yml`) on every PR and push to `main`. When a `v*` tag is pushed, it publishes it to Releases with its SHA-256 and the notes from [CHANGELOG.md](CHANGELOG.md).
 
 If you publish by hand, install to `C:\Program Files` if you plan to use *Start with Windows*: the startup task runs with administrator rights, and a folder any program can write to (Documents, `bin\`) would let something replace the `.exe`.
 
-Hardware-free tests (curve logic, EC detector and suggestions):
+Hardware-free tests (curves and temperature limits, curve editor and EC detector, profile suggestions and black box):
 
 ```powershell
+dotnet run --project tests\FanCurve.Tests
 dotnet run --project tests\FanEditor.Tests
 dotnet run --project tests\ProfileAdvisor.Tests
+dotnet run --project tests\BlackBox.Tests
 ```
 
 ### How it's built
 
-- C# / .NET 8 with WinForms, and the interface **hand-drawn with GDI+**: WPF took ~180 MB with just the home screen; this way it stays around 32 MB. Details (in Spanish) in [docs/diseno.md](docs/diseno.md).
+- C# / .NET 10 with WinForms, and the interface **hand-drawn with GDI+**: WPF took ~180 MB with just the home screen; this way it stays around 32 MB. Details (in Spanish) in [docs/diseno.md](docs/diseno.md).
 - `src/Coolant/Hardware/`: everything that talks to the firmware over WMI (profiles, fans, battery, curves, watchdog, EC detector).
 - `src/Coolant/Platform/`: Windows integration (global shortcut, NitroSense key, startup task, CPU/GPU/RAM load, sleep).
+- `src/Coolant/History/`: the black box (48 h history).
 - `scripts/probe/`: **read-only** PowerShell scripts to explore the WMI interface on your laptop. The ones that write are kept apart in `scripts/escritura/`, each with its way back.
 - What is known about Acer's WMI interface and where it comes from: [docs/viabilidad.md](docs/viabilidad.md). How the curves were derived: [docs/curvas.md](docs/curvas.md). The docs are in Spanish.
 
 ## Contributing
 
-The most useful thing right now is **testing on other Acer models**. Before touching code that writes to the hardware, read [AGENTS.md](AGENTS.md): the safety rules apply to everyone. Project status and to-dos are in [docs/estado.md](docs/estado.md). Issues and PRs in English are welcome.
+The most useful thing right now is **testing on other Acer models**. How to do it, the safety rules (they apply to everyone) and how to build and test are in [CONTRIBUTING.md](CONTRIBUTING.md#english). Security issues are reported privately: [SECURITY.md](SECURITY.md#english). What changed in each version: [CHANGELOG.md](CHANGELOG.md) (in Spanish). The development diary, with every decision and measurement, is in [docs/estado.md](docs/estado.md) (in Spanish). Issues and PRs in English are welcome.
 
 ## Acknowledgements
 

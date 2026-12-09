@@ -1,0 +1,56 @@
+name: Fallo / Bug report
+description: Algo no funciona como debería / Something doesn't work as it should
+title: "[Fallo] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **¿Es un fallo de seguridad?** No abras un issue: sigue [SECURITY.md](https://github.com/jpgarcia04/coolant/blob/main/SECURITY.md). / **Security issue?** Don't open an issue, see SECURITY.md.
+
+        Si los ventiladores hacen algo raro, pulsa **Automático** o cierra Coolant: vuelven al control del firmware. / If the fans act oddly, press **Automático** or close Coolant: the firmware takes control again.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Coolant / Coolant version
+      description: "Abajo en el menú del icono de la bandeja, o en Configuración > Aplicaciones. / At the bottom of the tray icon menu, or in Settings > Apps."
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: input
+    id: modelo
+    attributes:
+      label: Modelo de portátil y versión de BIOS / Laptop model and BIOS version
+      description: "msinfo32 → Modelo del sistema y Versión del BIOS. / msinfo32 → System Model and BIOS Version."
+      placeholder: "Nitro ANV15-51, V1.26"
+    validations:
+      required: true
+  - type: textarea
+    id: que-pasa
+    attributes:
+      label: Qué pasa / What happens
+      description: Qué esperabas y qué ha pasado. / What you expected and what happened.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Cómo reproducirlo / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: registro
+    attributes:
+      label: coolant.log
+      description: |
+        Arrastra aquí `%LOCALAPPDATA%\Coolant\coolant.log` (y `coolant.old.log` si existe), o pega las líneas de la hora del fallo.
+        Drag `%LOCALAPPDATA%\Coolant\coolant.log` here (and `coolant.old.log` if it exists), or paste the lines from when it happened.
+  - type: checkboxes
+    id: privacidad
+    attributes:
+      label: Antes de enviar / Before submitting
+      options:
+        - label: He revisado que lo que adjunto no lleva datos personales (nombre de usuario en rutas, nombre del equipo). / I checked my attachments contain no personal data (user name in paths, computer name).
+          required: true

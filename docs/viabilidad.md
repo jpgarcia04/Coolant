@@ -76,7 +76,7 @@ Sensores: `0x01` temp. CPU, `0x02` RPM ventilador CPU, `0x03` temp. externa, `0x
 - **Convivencia con NitroSense**. NitroSense sigue instalado. Su servicio (`PSSvc` u otro) puede reaplicar su perfil cuando cambia la alimentación o al despertar, y pisar el nuestro. Plan: probar siempre con la ventana de NitroSense cerrada pero sus servicios activos, y anotar si el perfil "se nos cambia solo". No desinstalar nada.
 - **El estado vive en el firmware**. Leer antes de escribir y guardar el valor anterior es nuestra forma de revertir: por ejemplo, perfil anterior `0x01` → volver a escribir `0x01`.
 - **NitroSensual** (Python) no habla con el firmware directamente: cambia la configuración del registro de NitroSense y deja que su servicio la aplique. Funciona, pero depende de NitroSense. Coolant debe hablar WMI directamente, que es lo que hacen el kernel y G-Helper (en ASUS).
-- **Licencia**. Los GUIDs, IDs de método y formatos de bits son datos de interoperabilidad, no código. Usarlos no obliga a GPL. Solo si copiamos código de G-Helper (GPL-3.0) u otro proyecto GPL, el repo será GPL-3.0. `acer-wmi-battery` es GPL-2.0, que no se puede mezclar libremente con GPL-3.0 si es "solo v2". Decisión pendiente.
+- **Licencia**. Los GUIDs, IDs de método y formatos de bits son datos de interoperabilidad, no código. Usarlos no obliga a GPL. Solo si copiamos código de G-Helper (GPL-3.0) u otro proyecto GPL, el repo será GPL-3.0. `acer-wmi-battery` es GPL-2.0, que no se puede mezclar libremente con GPL-3.0 si es "solo v2". **Decidido (2026-12-08): MIT**, sin copiar código GPL de ningún proyecto.
 
 ## 5. Resultados del sondeo en el portátil (2026-12-04)
 

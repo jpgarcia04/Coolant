@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Fallo de seguridad / Security vulnerability
+    url: https://github.com/jpgarcia04/coolant/security/advisories/new
+    about: Avísalo en privado, no en un issue público. / Report it privately, not in a public issue.

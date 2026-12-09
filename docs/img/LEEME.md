@@ -2,9 +2,9 @@
 
 `logo.png` sale del icono de la app (`src/Coolant/Assets/coolant.ico`, 128 px).
 
-## Capturas (las hace JP en el portátil)
+## Capturas
 
-`inicio.png` y `ventiladores.png`: hechas por JP el 2026-12-09 (~1076 px de ancho). Para rehacerlas, mismas indicaciones:
+`inicio.png` y `ventiladores.png` se hicieron el 2026-12-09 en el ANV15-51 (~1076 px de ancho). Para rehacerlas o añadir otras:
 
 PNG, ventana de Coolant con datos reales, tema tal cual sale. Recortar solo la ventana (Win+Mayús+S → "Ventana"). Ancho ideal 1600-1800 px (el README las muestra a 860 px, así se ven nítidas en pantallas de alta densidad).
 
