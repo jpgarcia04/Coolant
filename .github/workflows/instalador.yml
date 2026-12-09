@@ -1,0 +1,49 @@
+# Compila Coolant y su instalador en Windows. En cada PR y push a main deja Coolant-Setup.exe como artefacto
+# (pestaña Actions); con una etiqueta v* (por ejemplo v1.0.0) además lo publica en Releases.
+name: Instalador
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Pruebas sin hardware
+        run: |
+          dotnet run --project tests/ProfileAdvisor.Tests -c Release
+          dotnet run --project tests/FanEditor.Tests -c Release
+
+      - name: Publicar Coolant (autocontenido, win-x64)
+        run: dotnet publish src/Coolant -c Release -r win-x64 --self-contained true -o publish
+
+      - name: Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\coolant.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item installer\Output\Coolant-Setup.exe | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Coolant-Setup
+          path: installer/Output/Coolant-Setup.exe
+
+      - name: Publicar en Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" installer/Output/Coolant-Setup.exe --title "Coolant ${{ github.ref_name }}" --generate-notes

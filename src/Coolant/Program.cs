@@ -7,6 +7,29 @@ namespace Coolant;
 internal static class Program
 {
     private static readonly TimeSpan AutostartDelay = TimeSpan.FromMinutes(3);
+    public const string ExitArgument = "--exit";
+    public const string ExitEventName = @"Local\Coolant.Exit";
+
+    /// <summary>
+    /// Pide a la instancia en marcha que salga (como "Salir" del menú: FanGuard devuelve los ventiladores a automático)
+    /// y espera hasta 20 s a que no quede ningún Coolant.exe más (el vigilante se cierra solo al ver que Coolant ya no
+    /// está y los ventiladores van en automático). Devuelve false si alguno sigue vivo.
+    /// </summary>
+    private static bool ExitRunning()
+    {
+        if (EventWaitHandle.TryOpenExisting(ExitEventName, out var ev))
+            using (ev) ev.Set();
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            var others = Process.GetProcessesByName("Coolant").Where(p => p.Id != Environment.ProcessId).ToList();
+            bool any = others.Count > 0;
+            foreach (var p in others) p.Dispose();
+            if (!any) return true;
+            Thread.Sleep(500);
+        }
+        return false;
+    }
 
     [STAThread]
     private static void Main(string[] args)
@@ -15,6 +38,23 @@ internal static class Program
         if (args.Length == 2 && args[0] == FanWatchdog.Argument && int.TryParse(args[1], out int parentPid))
         {
             Environment.ExitCode = FanWatchdog.Run(parentPid);
+            return;
+        }
+
+        // Órdenes del instalador (Coolant-Setup.exe), sin interfaz:
+        //   --exit            cierra la instancia en marcha de forma limpia (ventiladores a automático) y espera a que
+        //                     terminen ella y su vigilante; necesario antes de actualizar o desinstalar.
+        //   --autostart on|off  crea o borra la tarea de inicio con Windows (la misma que la opción del menú).
+        if (args.Length >= 1 && args[0] == ExitArgument)
+        {
+            Environment.ExitCode = ExitRunning() ? 0 : 1;
+            return;
+        }
+        if (args.Length == 2 && args[0] == "--autostart")
+        {
+            string? err = args[1] == "on" ? Autostart.Enable() : Autostart.Disable();
+            if (err is not null) FanWatchdog.Log($"instalador: inicio con Windows {args[1]}: {err}");
+            Environment.ExitCode = err is null || args[1] == "off" ? 0 : 1; // "off" sin tarea no es un error
             return;
         }
 
