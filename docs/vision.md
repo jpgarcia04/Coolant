@@ -36,7 +36,7 @@ NitroSense sigue instalado hasta que Coolant funcione. Sus servicios pueden reap
 
 C# / .NET: se parece a Java, es nativo de Windows y G-Helper sirve de referencia. Revisable tras la viabilidad.
 
-Licencia: **decisión pendiente**. GPL-3.0 si reutilizamos código GPL (por ejemplo de G-Helper). Usar GUIDs e IDs de método documentados no obliga a GPL.
+Licencia: **MIT** (decidido el 2026-12-08). Usar GUIDs e IDs de método documentados no obliga a GPL; copiar código GPL (por ejemplo de G-Helper) sí, así que no se copia.
 
 ## Riesgos
 
