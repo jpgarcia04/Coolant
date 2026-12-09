@@ -19,10 +19,6 @@
 
 <p align="center"><b>Español</b> · <a href="README.en.md">English</a></p>
 
-<!--
-  CAPTURAS PENDIENTES (JP): guardar en docs/img/ con estos nombres, en PNG, tema oscuro tal cual sale la app.
-  Ver docs/img/LEEME.md para qué enseñar en cada una.
--->
 <p align="center">
   <img src="docs/img/inicio.png" width="860" alt="Pantalla de Inicio de Coolant: temperatura y uso de CPU y GPU, RPM de los ventiladores y RAM">
 </p>
@@ -59,7 +55,6 @@ Coolant habla con el portátil por **las mismas funciones WMI de Acer que usa Ni
 - **Iniciar con Windows** en la bandeja, sin aviso de UAC en cada arranque.
 - **Ligero de verdad.** Con la ventana cerrada solo lee lo imprescindible, y se queda quieto al suspender, con la pantalla apagada o mientras NitroSense está abierto.
 
-<!-- CAPTURAS PENDIENTES (JP): ventiladores.png (editor de curvas) y bandeja.png (menú del icono). -->
 <p align="center">
   <img src="docs/img/ventiladores.png" width="860" alt="Pestaña Ventiladores con el editor de curvas arrastrable">
 </p>
