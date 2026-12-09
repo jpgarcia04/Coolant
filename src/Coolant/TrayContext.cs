@@ -44,6 +44,14 @@ internal sealed class TrayContext : ApplicationContext
     // atascado). Se vuelve a poner cada minuto por si acaso: es barato.
     private readonly System.Windows.Forms.Timer _hookRefresh = new() { Interval = 60_000 };
     private bool _yieldingToNitroSense;
+    private bool _returnedFromNitroSense;
+    // Lectura en otro hilo (ver Refresh)
+    private Task? _readWork;
+    private AcerWmi? _reader;           // conexión WMI del hilo de lectura; solo la usa ese hilo
+    private int _readSeq, _appliedSeq;  // una lectura más vieja que la última aplicada se descarta
+    private bool _readAgain, _readStuck;
+    private long _readStartedAt;
+    private volatile bool _exiting;
     private readonly PowerWatcher _power; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
@@ -186,8 +194,7 @@ internal sealed class TrayContext : ApplicationContext
         _form.SetFanManualUi(modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual);
 
         ShowBatteryLimit(limit);
-        Refresh();
-        if (showWindow) ShowForm(); else UpdateInterval();
+        if (showWindow) ShowForm(); else { Refresh(sync: true); UpdateInterval(); }
         // Al arrancar con Windows (--tray) el tiempo incluye la espera a que WMI esté listo: no es el arranque real.
         if (showWindow)
         {
@@ -202,6 +209,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             FanWatchdog.Log(CallStats.TakeSummary());
             if (_settings.BlackBox) FanWatchdog.Log(_blackBox.TakeSummary());
+            if (_form.TakeFrameStats() is string frames) FanWatchdog.Log(frames);
         };
         _statsTimer.Start();
         _hookRefresh.Tick += (_, _) =>
@@ -622,16 +630,29 @@ internal sealed class TrayContext : ApplicationContext
     private void UpdateInterval() =>
         _timer.Interval = _form.Visible || _fans.ManualActive || _curves.Active is not null || _yieldingToNitroSense ? FastMs : SlowMs;
 
-    private void Refresh()
+    /// <summary>
+    /// Una lectura. Las del temporizador van en otro hilo (<see cref="StartRead"/>): con la ventana abierta son 6 consultas
+    /// al firmware, unos 70 ms, y en el hilo de la interfaz congelaban la animación cada 2 s (las turbinas daban un
+    /// tirón justo al llegar cada temperatura). Con <paramref name="sync"/> se lee aquí mismo: al arrancar y al abrir la
+    /// ventana, para que el primer fotograma ya tenga datos (aún no hay nada animándose).
+    /// </summary>
+    private void Refresh(bool sync = false)
     {
+        if (_exiting) return;
+        if (!sync && _readWork is { IsCompleted: false })
+        {
+            _readAgain = true; // al terminar la que está en marcha se lanza otra
+            CheckStuckRead();
+            return;
+        }
         // Convivencia: mientras la ventana de NitroSense esté abierta, Coolant se aparta del todo. Le deja los
         // ventiladores al firmware y deja de leer WMI. En las pruebas del 2026-12-07, NitroSense se quedaba en
         // blanco con los ventiladores en manual, y se congelaba si Coolant leía a la vez (los dos usan los
         // mismos métodos del firmware).
-        _heartbeat.Set(); // también en pausa por NitroSense: Coolant sigue respondiendo
         bool nsOpen = ScanProcesses();
         if (nsOpen)
         {
+            _heartbeat.Set(); // en pausa por NitroSense no hay lecturas; Coolant sigue respondiendo
             if (!_yieldingToNitroSense)
             {
                 _yieldingToNitroSense = true;
@@ -649,22 +670,102 @@ internal sealed class TrayContext : ApplicationContext
             RecordBlackBox(null, BlackBox.FlagNitroSense);
             return;
         }
-        bool justReturned = _yieldingToNitroSense;
-        _yieldingToNitroSense = false;
+        if (_yieldingToNitroSense)
+        {
+            _yieldingToNitroSense = false;
+            _returnedFromNitroSense = true; // lo atiende la primera lectura que se aplique
+        }
 
-        _heartbeat.Set();
-        SensorSnapshot s;
         // Con la ventana cerrada basta con las temperaturas (y el modo de ventiladores si Coolant los
         // controla): menos consultas al firmware.
-        try { s = _form.Visible ? _wmi.ReadAll() : _wmi.ReadLight(_fans.ManualActive || _curves.Active is not null); }
-        catch (Exception ex)
+        var request = new ReadRequest(++_readSeq, AcerWmi.WriteCount, _form.Visible, _fans.ManualActive || _curves.Active is not null);
+        if (sync) ApplyReading(request, ReadFirmware(_wmi, request));
+        else StartRead(request);
+    }
+
+    private readonly record struct ReadRequest(int Seq, int Writes, bool Full, bool FanModes);
+
+    /// <summary>
+    /// Lee en un hilo del sistema y vuelve al de la interfaz para aplicar la lectura. El hilo de lectura usa su propia
+    /// conexión WMI (<see cref="_reader"/>); las dos comparten el cerrojo de <see cref="AcerWmi"/>, así que nunca hay dos
+    /// consultas al firmware a la vez. Nunca lanza: los errores llegan como resultado.
+    /// </summary>
+    private void StartRead(ReadRequest request)
+    {
+        _readStartedAt = Stopwatch.GetTimestamp();
+        _readWork = Task.Run(() =>
+        {
+            var result = ReadFirmware(null, request);
+            try { if (!_exiting) _form.BeginInvoke(() => OnReadDone(request, result)); }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { } // saliendo
+        });
+    }
+
+    private void OnReadDone(ReadRequest request, (SensorSnapshot? Snapshot, Exception? Error) result)
+    {
+        ApplyReading(request, result);
+        if (_readAgain && !_exiting)
+        {
+            _readAgain = false;
+            Refresh();
+        }
+    }
+
+    /// <param name="wmi">null = la conexión del hilo de lectura (se abre la primera vez).</param>
+    private (SensorSnapshot? Snapshot, Exception? Error) ReadFirmware(AcerWmi? wmi, ReadRequest request)
+    {
+        try
+        {
+            wmi ??= _reader ??= AcerWmi.TryOpen() ?? throw new InvalidOperationException("No se pudo abrir WMI en el hilo de lectura.");
+            return (request.Full ? wmi.ReadAll() : wmi.ReadLight(request.FanModes), null);
+        }
+        catch (Exception ex) { return (null, ex); }
+    }
+
+    /// <summary>
+    /// Si una lectura lleva más de 10 s sin volver, el firmware no responde: se apunta (registro y caja negra). Mientras
+    /// tanto no llega el latido al vigilante, que a los 15 s vuelve los ventiladores a automático si iban en manual,
+    /// igual que cuando la lectura se hacía en el hilo de la interfaz y lo congelaba todo.
+    /// </summary>
+    private void CheckStuckRead()
+    {
+        double secs = Stopwatch.GetElapsedTime(_readStartedAt).TotalSeconds;
+        if (secs < 10) return;
+        if (!_readStuck)
+        {
+            _readStuck = true;
+            FanWatchdog.Log($"coolant: una lectura del firmware lleva {secs:F0} s sin volver");
+            _tray.Text = "Coolant: el firmware no responde";
+        }
+        RecordBlackBox(null, BlackBox.FlagReadError);
+    }
+
+    private void ApplyReading(ReadRequest request, (SensorSnapshot? Snapshot, Exception? Error) result)
+    {
+        if (_exiting || _suspended || _yieldingToNitroSense || request.Seq < _appliedSeq) return;
+        // Si se escribió algo (perfil, ventiladores) mientras se leía, la lectura puede traer el estado de antes: se
+        // descarta y se lee otra vez.
+        if (AcerWmi.WriteCount != request.Writes)
+        {
+            _readAgain = true;
+            return;
+        }
+        _appliedSeq = request.Seq;
+        if (_readStuck)
+        {
+            _readStuck = false;
+            FanWatchdog.Log($"coolant: el firmware vuelve a responder (la lectura tardó {Stopwatch.GetElapsedTime(_readStartedAt).TotalSeconds:F0} s)");
+        }
+        _heartbeat.Set();
+        if (result.Snapshot is not { } s)
         {
             _tray.Text = "Coolant: error de lectura";
-            Debug.WriteLine(ex);
+            Debug.WriteLine(result.Error);
             RecordBlackBox(null, BlackBox.FlagReadError); // si el firmware deja de responder, que quede anotado
             return;
         }
-
+        bool justReturned = _returnedFromNitroSense;
+        _returnedFromNitroSense = false;
 
         bool curve = _curves.Active is not null;
         bool notified = false;
@@ -722,9 +823,10 @@ internal sealed class TrayContext : ApplicationContext
         string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
 
-        RecordBlackBox(s, _form.Visible ? BlackBox.FlagFull : (byte)0);
+        RecordBlackBox(s, request.Full ? BlackBox.FlagFull : (byte)0);
         UpdateSuggestion(s);
-        if (_form.Visible) _form.UpdateSensors(s);
+        // Una lectura ligera (sin RPM ni perfil) no se pinta: si la ventana se acaba de abrir, ya leyó la suya.
+        if (request.Full && _form.Visible) _form.UpdateSensors(s);
     }
 
     /// <summary>
@@ -841,7 +943,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         _form.Show();
         _form.Activate();
-        Refresh();
+        Refresh(sync: true); // antes del primer fotograma, para que no se vean datos viejos deslizándose
     }
 
     private void ToggleForm()
@@ -851,6 +953,11 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _exiting = true;
+        // Si hay una lectura en marcha, se espera un poco (comparte cerrojo con la vuelta a automático de FanGuard).
+        bool readDone = true;
+        try { readDone = _readWork?.Wait(1500) ?? true; } catch (AggregateException) { }
+        if (readDone) _reader?.Dispose();
         _power.Dispose();
         _resumeDelay.Stop();
         _timer.Stop();

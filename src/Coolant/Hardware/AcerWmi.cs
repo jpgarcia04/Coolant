@@ -17,6 +17,17 @@ public sealed class AcerWmi : IDisposable
 
     private readonly ManagementObject _instance;
 
+    // Una sola consulta al firmware a la vez en todo el proceso (Coolant lee en un hilo aparte y escribe desde la
+    // interfaz; antes todo iba por el hilo de la interfaz y ya era así). Cada consulta la ejecuta el EC.
+    private static readonly object FirmwareGate = new();
+    private static int _writes;
+
+    /// <summary>
+    /// Cuántas escrituras se han empezado en este proceso. Una lectura que vea cambiar este número mientras se hacía
+    /// puede traer el estado de antes de la escritura, y se descarta.
+    /// </summary>
+    public static int WriteCount => Volatile.Read(ref _writes);
+
     private AcerWmi(ManagementObject instance) => _instance = instance;
 
     /// <summary>Devuelve null si la clase no existe (otro portátil, o sin permisos de administrador).</summary>
@@ -38,15 +49,18 @@ public sealed class AcerWmi : IDisposable
         if (!method.StartsWith("Get", StringComparison.Ordinal))
             throw new InvalidOperationException($"{method} no es un método de lectura.");
 
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        try
+        lock (FirmwareGate)
         {
-            using var inParams = _instance.GetMethodParameters(method);
-            inParams["gmInput"] = input;
-            using var outParams = _instance.InvokeMethod(method, inParams, null);
-            return Convert.ToUInt64(outParams["gmOutput"]);
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                using var inParams = _instance.GetMethodParameters(method);
+                inParams["gmInput"] = input;
+                using var outParams = _instance.InvokeMethod(method, inParams, null);
+                return Convert.ToUInt64(outParams["gmOutput"]);
+            }
+            finally { CallStats.Record(method, t0); }
         }
-        finally { CallStats.Record(method, t0); }
     }
 
     /// <summary>Bitmap de sensores soportados (sensor N soportado si el bit N-1 está a 1).</summary>
@@ -94,15 +108,19 @@ public sealed class AcerWmi : IDisposable
         if (method is not ("SetGamingMiscSetting" or "SetGamingFanBehavior" or "SetGamingFanSpeed"))
             throw new InvalidOperationException($"{method} no está en la lista de escrituras probadas.");
 
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        try
+        Interlocked.Increment(ref _writes);
+        lock (FirmwareGate)
         {
-            using var inParams = _instance.GetMethodParameters(method);
-            inParams["gmInput"] = input;
-            using var outParams = _instance.InvokeMethod(method, inParams, null);
-            return (Convert.ToUInt64(outParams["gmOutput"]) & 0xFF) == 0;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                using var inParams = _instance.GetMethodParameters(method);
+                inParams["gmInput"] = input;
+                using var outParams = _instance.InvokeMethod(method, inParams, null);
+                return (Convert.ToUInt64(outParams["gmOutput"]) & 0xFF) == 0;
+            }
+            finally { CallStats.Record(method, t0); }
         }
-        finally { CallStats.Record(method, t0); }
     }
 
     /// <summary>Cambia el perfil si el firmware lo anuncia como soportado. Devuelve false si lo rechaza.</summary>

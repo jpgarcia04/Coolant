@@ -24,6 +24,12 @@ internal sealed class HeroView : Control
     private bool _bgDirty = true, _fgDirty = true;
     private RectangleF _cpuR, _gpuR, _hubR;
     private double _aCpu, _aGpu, _aHub, _wave, _heatShown = 50, _heatInBg = -100;
+    // Velocidad de giro que se ve: sigue a las RPM en ~0,5 s, para que un cambio de RPM no dé un acelerón de golpe.
+    private double _spinCpu, _spinGpu;
+    // Fondo nuevo dibujándose en otro hilo (cuando cambia el color por la temperatura). La generación sube al
+    // redimensionar o soltar los mapas de bits: un fondo de una generación vieja se tira.
+    private bool _bgBuilding;
+    private int _bgGeneration;
 
     public HeroView(HomeState sim)
     {
@@ -43,14 +49,50 @@ internal sealed class HeroView : Control
         _hubR = R(w / 2 - 85, cy - 120, 170, 262); // alto de sobra: el texto de la RAM llega hasta ~250
         _cpuR = R(w / 2 - 98 - s - 10, cy - s / 2, s, s);
         _gpuR = R(w / 2 + 98 + 10, cy - s / 2, s, s);
+        _bgGeneration++;
+        _bgBuilding = false; // si había uno en marcha, llegará con la generación vieja y se tirará
         _bgDirty = _fgDirty = true; Invalidate();
     }
 
     public void DataChanged()
     {
         _heatShown += (Math.Max(_sim.CpuTemp ?? 40, _sim.GpuTemp ?? 40) - _heatShown) * .5;
-        if (Math.Abs(_heatShown - _heatInBg) > 1.5) { _bgDirty = true; Invalidate(); }
+        if (Math.Abs(_heatShown - _heatInBg) > 1.5) RebuildBgInBackground();
         // Los arcos y números no saltan: Animate los lleva poco a poco hasta los valores nuevos.
+    }
+
+    /// <summary>
+    /// El fondo (isotermas teñidas por la temperatura, marcas y pistas) cuesta ~15 ms de dibujar: en el hilo de la
+    /// interfaz se notaba como un tirón de las turbinas cada vez que cambiaba la temperatura. Se dibuja en otro hilo
+    /// con objetos propios (sin fuentes ni nada compartido) y se cambia por el viejo cuando está listo.
+    /// </summary>
+    private void RebuildBgInBackground()
+    {
+        if (_bgBuilding || _bg is null || !IsHandleCreated) { if (_bg is null) _bgDirty = true; return; }
+        _bgBuilding = true;
+        int gen = _bgGeneration, w = Width, h = Height;
+        double heat = _heatShown;
+        var (cpu, gpu, hub) = (_cpuR, _gpuR, _hubR);
+        Task.Run(() =>
+        {
+            Bitmap? bmp = null;
+            try { bmp = BuildBg(w, h, heat, cpu, gpu, hub); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException) { }
+            try { BeginInvoke(() => SwapBg(bmp, gen, heat)); }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { bmp?.Dispose(); } // ventana cerrada
+        });
+    }
+
+    private void SwapBg(Bitmap? bmp, int gen, double heat)
+    {
+        _bgBuilding = false;
+        if (bmp is null) { _bgDirty = true; Invalidate(); return; } // falló en el otro hilo: se rehace aquí
+        if (gen != _bgGeneration || _bg is null) { bmp.Dispose(); return; } // se redimensionó o se ocultó mientras tanto
+        _bg.Dispose();
+        _bg = bmp;
+        _heatInBg = heat;
+        Invalidate();
+        if (Math.Abs(_heatShown - _heatInBg) > 1.5) RebuildBgInBackground(); // la temperatura siguió moviéndose
     }
 
     // Valores que se ven en pantalla; persiguen a los reales en unos 0,3 s.
@@ -68,9 +110,12 @@ internal sealed class HeroView : Control
 
     public void Animate(double dt)
     {
-        _aCpu = (_aCpu + _sim.CpuRpm / 60 * 360 * .04 * dt) % 360;
-        _aGpu = (_aGpu + _sim.GpuRpm / 60 * 360 * .04 * dt) % 360;
-        _aHub = (_aHub + (_sim.CpuRpm + _sim.GpuRpm) / 120 * 360 * .02 * dt) % 360;
+        double k = 1 - Math.Exp(-dt / .5);
+        _spinCpu += (_sim.CpuRpm - _spinCpu) * k;
+        _spinGpu += (_sim.GpuRpm - _spinGpu) * k;
+        _aCpu = (_aCpu + _spinCpu / 60 * 360 * .04 * dt) % 360;
+        _aGpu = (_aGpu + _spinGpu / 60 * 360 * .04 * dt) % 360;
+        _aHub = (_aHub + (_spinCpu + _spinGpu) / 120 * 360 * .02 * dt) % 360;
         _wave = (_wave + dt * 18) % 25;
         if (Ease(dt))
         {
@@ -91,18 +136,30 @@ internal sealed class HeroView : Control
     {
         _bg?.Dispose(); _fg?.Dispose();
         _bg = _fg = null;
+        _bgGeneration++;
+        _bgBuilding = false;
         _bgDirty = _fgDirty = true;
     }
 
+    /// <summary>Fondo en el hilo de la interfaz: al pintar por primera vez, tras redimensionar o si falló el del otro hilo.</summary>
     private void RebuildBg()
     {
         _bgDirty = false;
         if (Width < 10 || Height < 10) return;
         _bg?.Dispose();
-        _bg = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        _bg = BuildBg(Width, Height, _heatShown, _cpuR, _gpuR, _hubR);
         _heatInBg = _heatShown;
-        Color heat = Gfx.Heat(_heatShown);
-        using var g = Graphics.FromImage(_bg);
+    }
+
+    /// <summary>
+    /// Dibuja el fondo en un mapa de bits nuevo. Se puede llamar desde otro hilo: solo usa objetos que crea aquí (sin
+    /// fuentes: los números de la escala van en la capa de datos).
+    /// </summary>
+    private static Bitmap BuildBg(int width, int height, double heatValue, RectangleF cpuR, RectangleF gpuR, RectangleF hubR)
+    {
+        var bmp = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        Color heat = Gfx.Heat(heatValue);
+        using var g = Graphics.FromImage(bmp);
         Gfx.HighQuality(g);
         g.Clear(Gfx.Bg);
         // Isotermas
@@ -113,12 +170,12 @@ internal sealed class HeroView : Control
             for (int i = 0; i <= 120; i++)
             {
                 double th = i / 120.0 * Math.PI * 2, r = b + 14 * Math.Sin(3 * th + ph) + 9 * Math.Sin(5 * th - ph * 1.3) + 6 * Math.Sin(2 * th + k);
-                pts[i] = new PointF((float)(Width / 2 + r * Math.Cos(th)), (float)(Height / 2 + r * Math.Sin(th)));
+                pts[i] = new PointF((float)(width / 2 + r * Math.Cos(th)), (float)(height / 2 + r * Math.Sin(th)));
             }
             using var p = new Pen(Color.FromArgb((int)(255 * (k % 4 == 0 ? .2 : .1) * (1 - k / 16.0)), heat), k % 4 == 0 ? 1.4f : .8f);
             g.DrawPolygon(p, pts);
         }
-        foreach (var r in new[] { _cpuR, _gpuR })
+        foreach (var r in new[] { cpuR, gpuR })
         {
             var st = g.Save();
             g.TranslateTransform(r.X, r.Y); g.ScaleTransform(r.Width / 400, r.Width / 400);
@@ -135,8 +192,6 @@ internal sealed class HeroView : Control
                 using var tp = new Pen(Gfx.TickOff, major ? 2.4f : 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
                 g.DrawLine(tp, (float)(200 + r0 * Math.Cos(a)), (float)(200 + r0 * Math.Sin(a)), (float)(200 + 184 * Math.Cos(a)), (float)(200 + 184 * Math.Sin(a)));
             }
-            using var fs = Gfx.F(Gfx.Display, 12.7f);
-            foreach (int t in new[] { 30, 50, 70, 90 }) { double a = Ang(t) * Math.PI / 180; Gfx.Center(g, t.ToString(), fs, Gfx.Dim, (float)(200 + 203 * Math.Cos(a)), (float)(200 + 203 * Math.Sin(a)) - 7); }
             using var track = new Pen(Gfx.Track, 15) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             g.DrawArc(track, 46, 46, 308, 308, 135, 270);
             track.Width = 6; g.DrawArc(track, 69, 69, 262, 262, 135, 270);
@@ -144,10 +199,11 @@ internal sealed class HeroView : Control
         }
         // Anillo de la gota
         var hs = g.Save();
-        g.TranslateTransform(_hubR.X, _hubR.Y); g.ScaleTransform(_hubR.Width / 128f, _hubR.Width / 128f); g.TranslateTransform(14, 10);
+        g.TranslateTransform(hubR.X, hubR.Y); g.ScaleTransform(hubR.Width / 128f, hubR.Width / 128f); g.TranslateTransform(14, 10);
         using (var ring = new LinearGradientBrush(new PointF(-7, -3), new PointF(107, 111), Color.FromArgb(115, 0x4F, 0xD8, 0xEB), Color.FromArgb(115, 0xFF, 0x5A, 0x36)))
         using (var rp = new Pen(ring, 1.6f)) g.DrawEllipse(rp, -7, -3, 114, 114);
         g.Restore(hs);
+        return bmp;
     }
 
     private void RebuildFg()
@@ -186,6 +242,12 @@ internal sealed class HeroView : Control
             using var tp = new Pen(Gfx.Heat(tt), major ? 2.4f : 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             g.DrawLine(tp, (float)(200 + r0 * Math.Cos(a)), (float)(200 + r0 * Math.Sin(a)), (float)(200 + 184 * Math.Cos(a)), (float)(200 + 184 * Math.Sin(a)));
         }
+        using (var fs = Gfx.F(Gfx.Display, 12.7f)) // números de la escala (antes en el fondo; ver BuildBg)
+            foreach (int n in new[] { 30, 50, 70, 90 })
+            {
+                double a = Ang(n) * Math.PI / 180;
+                Gfx.Center(g, n.ToString(), fs, Gfx.Dim, (float)(200 + 203 * Math.Cos(a)), (float)(200 + 203 * Math.Sin(a)) - 7);
+            }
         float sweep = (float)(270 * (Math.Clamp(t, 30, 100) - 30) / 70);
         using (var heat = new LinearGradientBrush(new PointF(30, 0), new PointF(370, 0), Gfx.C(0x4FD8EB), Gfx.C(0xFF5A36)))
         {

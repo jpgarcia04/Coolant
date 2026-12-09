@@ -122,8 +122,12 @@ internal sealed class MainForm : Form
 
         _frames.Tick += (_, _) =>
         {
-            double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(.1, now - _lastFrame);
+            double now = _clock.Elapsed.TotalSeconds, raw = now - _lastFrame, dt = Math.Min(.1, raw);
             _lastFrame = now;
+            // Fluidez, para coolant.log: un hueco de más de 50 ms entre fotogramas (3 seguidos perdidos) se ve como tirón.
+            _frameCount++;
+            if (raw > .05) _slowFrames++;
+            _worstFrame = Math.Max(_worstFrame, raw);
             _hero.Animate(dt);
         };
         _speedDebounce.Tick += (_, _) =>
@@ -280,6 +284,19 @@ internal sealed class MainForm : Form
     {
         _lastFrame = _clock.Elapsed.TotalSeconds;
         _frames.Start();
+    }
+
+    private int _frameCount, _slowFrames;
+    private double _worstFrame;
+
+    /// <summary>Resumen de fluidez del Inicio desde la última llamada (null si no se animó nada) y pone los contadores a cero.</summary>
+    public string? TakeFrameStats()
+    {
+        if (_frameCount == 0) return null;
+        string s = $"ventana: {_frameCount} fotogramas en el Inicio, {_slowFrames} tirones (>50 ms), peor {_worstFrame * 1000:F0} ms";
+        _frameCount = _slowFrames = 0;
+        _worstFrame = 0;
+        return s;
     }
 
     private void ShowPage(Page page)
