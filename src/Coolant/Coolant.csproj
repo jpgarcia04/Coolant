@@ -19,6 +19,10 @@
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Sin recolección en segundo plano: el montón de Coolant es de pocos MB, así que una recolección completa bloqueante
+         dura muy poco, y se ahorra el hilo y las estructuras de la recolección concurrente. Con .NET 10 la RAM privada
+         subió de ~36 a ~43 MB (medido en el ANV15-51, 2026-12-09); esto es lo primero que se prueba para bajarla. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <!-- Platform/SystemStats.cs llama a DXGI con punteros a función para saber cuál es la GPU NVIDIA -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
