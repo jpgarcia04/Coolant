@@ -38,7 +38,7 @@ Cada consulta WMI de Acer la ejecuta el controlador embebido del portátil. Much
 
 ## Stack (revisable)
 
-C# / .NET en Windows, inspirándose en la arquitectura de G-Helper. Licencia pendiente: GPL-3.0 solo si se reutiliza código GPL (ver docs/viabilidad.md, sección de riesgos).
+C# / .NET en Windows, inspirándose en la arquitectura de G-Helper. Licencia: **MIT** (decidido por JP el 2026-12-08). No copiar código GPL (G-Helper, OpenSense, Linuwu Sense): obligaría a cambiar de licencia.
 
 ## Mapa del repo
 
