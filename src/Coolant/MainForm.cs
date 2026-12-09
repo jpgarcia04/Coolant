@@ -24,7 +24,7 @@ internal sealed class MainForm : Form
         (PerformanceProfile.Turbo, "Turbo"),
     ];
 
-    private enum Page { Home, Fans }
+    private enum Page { Home, Fans, History }
 
     private readonly (PerformanceProfile Profile, string Name)[] _profiles;
     private readonly List<CurveSet> _curves;
@@ -36,7 +36,9 @@ internal sealed class MainForm : Form
     private readonly bool _batterySupported;
     private readonly HomeState _home = new();
     private readonly HeroView _hero;
-    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert;
+    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert, _historyPanel;
+    // Historial (caja negra): los datos solo se leen al abrir la pestaña y se sueltan al salir de ella.
+    private readonly HistoryPage _history;
     // Por debajo de este ancho (px lógicos) el panel de supervisión se oculta: lo que muestra ya está en el Inicio,
     // y así caben los medidores y los módulos (monitor vertical). El aviso del EC va en una franja aparte.
     private const int RailMinWidth = 1300;
@@ -73,8 +75,14 @@ internal sealed class MainForm : Form
     public event Action<bool>? BatteryLimitRequested; // true = límite 80 %
     public event Action? SuggestionApplied;   // sugerencia de perfil: aplicar (lo decide JP)
     public event Action? SuggestionDismissed; // sugerencia de perfil: esconder un rato
+    public event Action? HistoryExportRequested; // Historial: exportar a CSV
+
+    /// <summary>De dónde lee la pestaña Historial (la caja negra de TrayContext). Sin ella, la pestaña no aparece.</summary>
+    public HistoryPage.BlackBoxReader? HistorySource { get; set; }
 
     public bool AllowClose { get; set; }
+
+    private int ReadHistory(ref Coolant.History.BlackBoxRecord[]? buffer) => HistorySource?.Invoke(ref buffer) ?? 0;
 
     public MainForm(byte supportedProfiles, bool batterySupported, IReadOnlyList<CurveSet> curves)
     {
@@ -102,8 +110,11 @@ internal sealed class MainForm : Form
         _homePage.Controls.Add(_hero);
         _homePage.Controls.Add(_modules);
         _fansPage = new DrawnPanel(DrawFansPage) { Dock = DockStyle.Fill, Visible = false };
+        _historyPanel = new DrawnPanel((g, r, p) => _history!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
+        _history = new HistoryPage(ReadHistory, _historyPanel.Invalidate, () => HistoryExportRequested?.Invoke());
         Controls.Add(_homePage);
         Controls.Add(_fansPage);
+        Controls.Add(_historyPanel);
         Controls.Add(_rail);
         Controls.Add(_alert); // bajo la barra, a todo lo ancho
         Controls.Add(_bar);
@@ -111,8 +122,12 @@ internal sealed class MainForm : Form
 
         _frames.Tick += (_, _) =>
         {
-            double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(.1, now - _lastFrame);
+            double now = _clock.Elapsed.TotalSeconds, raw = now - _lastFrame, dt = Math.Min(.1, raw);
             _lastFrame = now;
+            // Fluidez, para coolant.log: un hueco de más de 50 ms entre fotogramas (3 seguidos perdidos) se ve como tirón.
+            _frameCount++;
+            if (raw > .05) _slowFrames++;
+            _worstFrame = Math.Max(_worstFrame, raw);
             _hero.Animate(dt);
         };
         _speedDebounce.Tick += (_, _) =>
@@ -214,6 +229,7 @@ internal sealed class MainForm : Form
         _hero.DataChanged();
         _rail.Invalidate();
         InvalidateControls();
+        if (_page == Page.History && WindowState != FormWindowState.Minimized) _history.Tick();
     }
 
     /// <summary>Uso de CPU/GPU y RAM de Windows, cada segundo con la ventana visible.</summary>
@@ -240,7 +256,8 @@ internal sealed class MainForm : Form
 
     private void InvalidateControls()
     {
-        if (_page == Page.Home) _modules.Invalidate(); else _fansPage.Invalidate();
+        if (_page == Page.Home) _modules.Invalidate();
+        else if (_page == Page.Fans) _fansPage.Invalidate();
     }
 
     private void OnVisibilityChanged()
@@ -248,6 +265,7 @@ internal sealed class MainForm : Form
         if (Visible)
         {
             if (_page == Page.Home) StartFrames();
+            if (_page == Page.History && !_history.Loaded) _history.Load();
             _statsTick.Start();
             return;
         }
@@ -255,6 +273,7 @@ internal sealed class MainForm : Form
         _frames.Stop();
         _statsTick.Stop();
         _hero.ReleaseCaches();
+        _history.Release();
         _stats?.Dispose();
         _stats = null;
         _cpuHist.Clear();
@@ -267,12 +286,27 @@ internal sealed class MainForm : Form
         _frames.Start();
     }
 
+    private int _frameCount, _slowFrames;
+    private double _worstFrame;
+
+    /// <summary>Resumen de fluidez del Inicio desde la última llamada (null si no se animó nada) y pone los contadores a cero.</summary>
+    public string? TakeFrameStats()
+    {
+        if (_frameCount == 0) return null;
+        string s = $"ventana: {_frameCount} fotogramas en el Inicio, {_slowFrames} tirones (>50 ms), peor {_worstFrame * 1000:F0} ms";
+        _frameCount = _slowFrames = 0;
+        _worstFrame = 0;
+        return s;
+    }
+
     private void ShowPage(Page page)
     {
         if (_page == page) return;
         _page = page;
         _homePage.Visible = page == Page.Home;
         _fansPage.Visible = page == Page.Fans;
+        _historyPanel.Visible = page == Page.History;
+        if (page == Page.History) _history.Load(); else _history.Release();
         if (page == Page.Home && Visible) StartFrames();
         else { _frames.Stop(); _hero.ReleaseCaches(); }
         _bar.Invalidate();
@@ -300,6 +334,7 @@ internal sealed class MainForm : Form
     // ── Dibujo ────────────────────────────────────────────────────────────────────
 
     private static Color Accent => Gfx.Heat(56);
+    internal static Color AccentColor => Accent;
 
     private void DrawBar(Graphics g, RectangleF r, DrawnPanel panel)
     {
@@ -318,7 +353,10 @@ internal sealed class MainForm : Form
         using var mb = new SolidBrush(Gfx.Muted);
         g.DrawString("coolant", fw, tb, 56, 17);
         float x = 200;
-        foreach (var (name, page) in new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans) })
+        var tabs = HistorySource is null
+            ? new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans) }
+            : new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans), ("Historial", Page.History) };
+        foreach (var (name, page) in tabs)
         {
             bool on = page == _page;
             var w = g.MeasureString(name, fn).Width;
@@ -549,7 +587,7 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>Recorta con "…" si el texto no cabe en el ancho.</summary>
-    private static string FitText(Graphics g, string s, Font f, float width)
+    internal static string FitText(Graphics g, string s, Font f, float width)
     {
         if (g.MeasureString(s, f).Width <= width) return s;
         while (s.Length > 1 && g.MeasureString(s + "…", f).Width > width) s = s[..^1];
@@ -557,7 +595,7 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>Botón tipo píldora; devuelve dónde termina.</summary>
-    private static float Pill(Graphics g, DrawnPanel panel, string text, Font f, float x, float y, bool on, Action click)
+    internal static float Pill(Graphics g, DrawnPanel panel, string text, Font f, float x, float y, bool on, Action click)
     {
         var sz = g.MeasureString(text, f);
         var box = new RectangleF(x, y, sz.Width + 20, 32);
@@ -738,10 +776,12 @@ internal sealed class MainForm : Form
         using (var lim = new Pen(Color.FromArgb(180, hot), 1.2f) { DashPattern = [4, 4] }) g.DrawLine(lim, X(limit), a.Y, X(limit), a.Bottom);
         using (var hb = new SolidBrush(Color.FromArgb(230, 255, 138, 110)))
         {
+            // Abajo de la zona: arriba la tapaban los puntos de la curva (cerca del límite suelen ir al 100 %). Abajo no
+            // llega ninguna curva, porque el firmware no baja del 30 %.
             string l = "Automático";
-            float lw = g.MeasureString(l, fax).Width;
-            float lx = X(limit) + 6 + lw <= a.Right ? X(limit) + 6 : X(limit) - 6 - lw;
-            g.DrawString(l, fax, hb, lx, a.Y + 6);
+            var lsz = g.MeasureString(l, fax);
+            float lx = X(limit) + 6 + lsz.Width <= a.Right ? X(limit) + 6 : X(limit) - 6 - lsz.Width;
+            g.DrawString(l, fax, hb, lx, a.Bottom - lsz.Height - 4);
         }
 
         PointF[] Line(IReadOnlyList<(int Temp, int Percent)> c)

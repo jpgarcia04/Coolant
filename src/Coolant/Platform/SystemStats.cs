@@ -53,6 +53,13 @@ internal sealed class SystemStats : IDisposable
             });
     }
 
+    /// <summary>% de RAM física en uso ahora mismo (una llamada al sistema, sin WMI). Para la caja negra.</summary>
+    public static double? RamPercentNow()
+    {
+        var m = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+        return GlobalMemoryStatusEx(ref m) && m.TotalPhys > 0 ? 100.0 * (m.TotalPhys - m.AvailPhys) / m.TotalPhys : null;
+    }
+
     public void Dispose()
     {
         try { _task?.Wait(1000); } catch (AggregateException) { }

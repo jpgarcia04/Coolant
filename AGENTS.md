@@ -49,8 +49,8 @@ C# / .NET en Windows, inspirándose en la arquitectura de G-Helper. Licencia: **
 - `docs/propuestas/`: análisis de funciones propuestas antes de implementarlas.
 - `scripts/probe/`: scripts PowerShell de solo lectura para sondear y medir.
 - `scripts/escritura/`: scripts que escriben (cada uno con su reversión).
-- `src/Coolant/`: la app (.NET 8 WinForms). `Hardware/` habla con WMI; `Platform/` con Windows (atajo global, tarea programada, uso de CPU/GPU/RAM); `UI/` dibuja la interfaz a mano (GDI+).
-- `tests/`: pruebas sin hardware (`ProfileAdvisor.Tests`: lógica de las sugerencias de perfil; `FanEditor.Tests`: editor de curvas y detector de EC colgado).
+- `src/Coolant/`: la app (.NET 8 WinForms). `Hardware/` habla con WMI; `Platform/` con Windows (atajo global, tarea programada, uso de CPU/GPU/RAM); `History/` es la caja negra (historial de 48 h, sin consultas nuevas al firmware); `UI/` dibuja la interfaz a mano (GDI+).
+- `tests/`: pruebas sin hardware (`ProfileAdvisor.Tests`: lógica de las sugerencias de perfil; `FanEditor.Tests`: editor de curvas y detector de EC colgado; `BlackBox.Tests`: formato y anillo de la caja negra).
 - `tools/`: utilidades de desarrollo (generar el icono; `banco-ui/`, banco de pruebas de la interfaz: WPF, WinForms y WinForms dibujado a mano, sin hardware).
 - `installer/`: instalador (Inno Setup, `coolant.iss`); lo compila `.github/workflows/instalador.yml`.
 - `design/`: maquetas de la interfaz (HTML, se abren en el navegador). Decisiones de diseño en `docs/diseno.md`.

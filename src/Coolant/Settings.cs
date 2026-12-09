@@ -19,6 +19,8 @@ internal sealed class Settings
     public string FanMode { get; set; } = "Auto";
     public int FanPercent { get; set; } = 60;
     public string? FanCurve { get; set; }
+    /// <summary>Caja negra: anotar cada 10 s lo que ya se lee (historial.bin, 48 h, ~270 KB).</summary>
+    public bool BlackBox { get; set; } = true;
 
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "settings.json");

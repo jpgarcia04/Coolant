@@ -165,8 +165,11 @@ public static class FanWatchdog
         return _bomChecked.Value;
     }
 
+    private static readonly object LogGate = new(); // la lectura del firmware va en otro hilo y también apunta aquí
+
     public static void Log(string line)
     {
+        lock (LogGate)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
