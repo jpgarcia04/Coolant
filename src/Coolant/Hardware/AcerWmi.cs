@@ -5,10 +5,10 @@ namespace Coolant.Hardware;
 /// <summary>
 /// Acceso a la clase WMI AcerGamingFunction (GUID 7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56).
 /// Formatos de bits documentados en docs/viabilidad.md (fuente: drivers/platform/x86/acer-wmi.c).
-/// Escrituras permitidas (probadas con OK de JP el 2026-12-04, ver docs/estado.md):
+/// Escrituras permitidas (probadas en el ANV15-51 el 2026-12-04, cada una con su vuelta atrás; ver docs/estado.md):
 ///   - perfil: SetGamingMiscSetting índice 0x0B
 ///   - ventiladores: SetGamingFanBehavior (auto/manual) y SetGamingFanSpeed (30-100 %)
-/// Cualquier otra escritura necesita antes un script de prueba con reversión y el OK de JP.
+/// Cualquier otra escritura necesita antes un script de prueba con reversión y el OK del mantenedor (ver AGENTS.md).
 /// </summary>
 public sealed class AcerWmi : IDisposable
 {
@@ -18,8 +18,9 @@ public sealed class AcerWmi : IDisposable
     private readonly ManagementObject _instance;
 
     // Una sola consulta al firmware a la vez en todo el proceso (Coolant lee en un hilo aparte y escribe desde la
-    // interfaz; antes todo iba por el hilo de la interfaz y ya era así). Cada consulta la ejecuta el EC.
-    private static readonly object FirmwareGate = new();
+    // interfaz; antes todo iba por el hilo de la interfaz y ya era así). Cada consulta la ejecuta el EC, así que
+    // BatteryWmi (otra clase WMI, el mismo EC por detrás) usa este mismo cerrojo.
+    internal static readonly object FirmwareGate = new();
     private static int _writes;
 
     /// <summary>
@@ -39,8 +40,12 @@ public sealed class AcerWmi : IDisposable
             foreach (ManagementObject mo in searcher.Get())
                 return new AcerWmi(mo);
         }
-        catch (ManagementException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            // Con el servicio WMI estropeado llega una COMException: mejor el aviso de "no encuentro la interfaz" que
+            // un cierre feo. Se apunta el motivo, que en un informe de fallo es lo primero que hay que saber.
+            FanWatchdog.LogError($"wmi: no se pudo abrir {ClassName}", ex);
+        }
         return null;
     }
 

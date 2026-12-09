@@ -28,19 +28,19 @@ public sealed record AppRule(string Name, IReadOnlyList<string> Processes, Perfo
 public sealed record ProfileSuggestion(PerformanceProfile Profile, string Kind, string Reason);
 
 /// <summary>
-/// Sugerencias de perfil (decisión de JP, 2026-12-08: Coolant no cambia el perfil solo, solo sugiere, de forma discreta).
+/// Sugerencias de perfil (decisión del 2026-12-08: Coolant no cambia el perfil solo, solo sugiere, de forma discreta).
 /// Sin WMI ni Windows dentro, para probarlo sin el portátil. No consulta el firmware: usa lo que Coolant ya lee
 /// (uso de CPU de Windows, temperatura de la GPU, batería de Windows y el perfil que lee con la ventana abierta).
 ///
 /// Por orden de prioridad:
-///   1. Regla de JP: un proceso de una regla lleva <see cref="StartDelay"/> en marcha (con su uso mínimo, si lo tiene)
+///   1. Regla del usuario: un proceso de una regla lleva <see cref="StartDelay"/> en marcha (con su uso mínimo, si lo tiene)
 ///      y el perfil es otro → el de la regla.
 ///   2. Batería bajando rápido: sin cargador, la carga baja al menos <see cref="DrainPerHour"/> % por hora medida en
 ///      <see cref="DrainWindow"/>, y no se está en Eco → Eco.
 ///   3. Carga baja en Rendimiento: CPU media por debajo de <see cref="LowCpu"/> % durante <see cref="LowWindow"/> y la
 ///      GPU en reposo o fría (máx. por debajo de <see cref="LowGpuTemp"/> °C) → Equilibrado. No si hay una regla de
 ///      Rendimiento en marcha.
-/// Si JP cambia el perfil a mano, no se sugiere nada durante <see cref="ManualQuiet"/>. Descartar una sugerencia la
+/// Si el usuario cambia el perfil a mano, no se sugiere nada durante <see cref="ManualQuiet"/>. Descartar una sugerencia la
 /// esconde <see cref="DismissFor"/> (la misma: mismo tipo y perfil).
 /// </summary>
 public sealed class ProfileAdvisor
@@ -78,7 +78,7 @@ public sealed class ProfileAdvisor
         _activeRule = null;
     }
 
-    /// <summary>JP cambió el perfil a mano (botón de Coolant, o aplicando una sugerencia).</summary>
+    /// <summary>El usuario cambió el perfil a mano (botón de Coolant, o aplicando una sugerencia).</summary>
     public void ManualChange(DateTime now) => _manualAt = now;
 
     public void Dismiss(ProfileSuggestion s, DateTime now) => _dismissed[(s.Kind, s.Profile)] = now + DismissFor;

@@ -1,5 +1,6 @@
 # Compila Coolant y su instalador en Windows. En cada PR y push a main deja Coolant-Setup.exe como artefacto
-# (pestaña Actions); con una etiqueta v* (por ejemplo v1.0.0) además lo publica en Releases.
+# (pestaña Actions); con una etiqueta v* (por ejemplo v1.2.0) además lo publica en Releases, con su SHA-256 y las
+# notas de esa versión sacadas de CHANGELOG.md.
 name: Instalador
 
 on:
@@ -9,42 +10,83 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Por defecto, solo lectura. Lo único que escribe (publicar la Release) va en su propio trabajo, con permiso de
+# escritura y solo con una etiqueta v*.
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
+      # Con varias órdenes seguidas, PowerShell solo devuelve el código de la última: cada prueba se comprueba aparte.
       - name: Pruebas sin hardware
         run: |
-          dotnet run --project tests/ProfileAdvisor.Tests -c Release
-          dotnet run --project tests/FanEditor.Tests -c Release
-          dotnet run --project tests/BlackBox.Tests -c Release
+          foreach ($t in 'ProfileAdvisor', 'FanEditor', 'BlackBox', 'FanCurve') {
+            dotnet run --project "tests/$t.Tests" -c Release
+            if ($LASTEXITCODE -ne 0) { throw "Fallan las pruebas de $t (código $LASTEXITCODE)" }
+          }
+
+      - name: Comprobar que la etiqueta coincide con la versión del csproj
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = ([xml](Get-Content src/Coolant/Coolant.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ("v$version" -ne $env:TAG) { throw "La etiqueta $env:TAG no coincide con la versión del csproj ($version)" }
 
       - name: Publicar Coolant (autocontenido, win-x64)
         run: dotnet publish src/Coolant -c Release -r win-x64 --self-contained true -o publish
 
       - name: Inno Setup
         run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\coolant.iss
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          # La imagen de Windows trae Inno Setup 6. Si algún día no, se instala la misma versión mayor: la 7 va en otra carpeta.
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --version 6.7.1 -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $iscc installer\coolant.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item installer\Output\Coolant-Setup.exe | Select-Object Name, Length
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Coolant-Setup
           path: installer/Output/Coolant-Setup.exe
 
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: Coolant-Setup
+          path: dist
+
       - name: Publicar en Releases
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" installer/Output/Coolant-Setup.exe --title "Coolant ${{ github.ref_name }}" --generate-notes
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum Coolant-Setup.exe > SHA256SUMS.txt)
+          # Notas: la sección "## [x.y.z]" de CHANGELOG.md, más el SHA-256 del instalador.
+          awk -v v="${TAG#v}" '/^## / { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } } found { print }' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "Cambios de esta versión: ver CHANGELOG.md." > notes.md; fi
+          printf '\n**SHA-256** de `Coolant-Setup.exe`: `%s`\n' "$(cut -d' ' -f1 dist/SHA256SUMS.txt)" >> notes.md
+          gh release create "$TAG" dist/Coolant-Setup.exe dist/SHA256SUMS.txt --title "Coolant $TAG" --notes-file notes.md

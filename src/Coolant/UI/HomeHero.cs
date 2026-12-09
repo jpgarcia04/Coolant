@@ -225,7 +225,7 @@ internal sealed class HeroView : Control
         g.TranslateTransform(_hubR.X, _hubR.Y); g.ScaleTransform(Gfx.K, Gfx.K);
         Gfx.Center(g, "RAM", fl, Gfx.Muted, 85, 176);
         Gfx.Center(g, $"{Math.Round(_vRam)} %", fv, Gfx.Text, 85, 194);
-        Gfx.Center(g, $"{_vRam / 100 * _sim.RamTotalGb:F1} de {Math.Round(_sim.RamTotalGb)} GB", fs, Gfx.Muted, 85, 232);
+        Gfx.Center(g, $"{Num.Dec1(_vRam / 100 * _sim.RamTotalGb)} de {Num.Int(_sim.RamTotalGb)} GB", fs, Gfx.Muted, 85, 232);
         g.Restore(hs);
     }
 
@@ -279,7 +279,7 @@ internal sealed class HeroView : Control
             using (var mb = new SolidBrush(Gfx.Muted)) g.DrawString("°C", fu, mb, 200 + bs.Width / 2 - 4, 140, StringFormat.GenericTypographic);
             Gfx.Center(g, usage is null ? "Uso –" : $"Uso {Math.Round(use)} %", fuse, Gfx.Muted, 200, 246);
         }
-        Gfx.Center(g, Math.Round(rpm).ToString("N0"), fr, Gfx.Text, 200, 316);
+        Gfx.Center(g, Num.Int(rpm), fr, Gfx.Text, 200, 316);
         Gfx.Center(g, "rpm del ventilador", frl, Gfx.Dim, 200, 344);
         g.Restore(st);
     }

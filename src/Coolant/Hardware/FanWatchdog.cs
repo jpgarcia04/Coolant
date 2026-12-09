@@ -140,7 +140,7 @@ public static class FanWatchdog
                 CreateNoWindow = true,
             });
         }
-        catch (Exception ex) { Debug.WriteLine(ex); Log($"coolant: no se pudo lanzar el vigilante: {ex.Message}"); }
+        catch (Exception ex) { LogError("coolant: no se pudo lanzar el vigilante", ex); }
     }
 
     public static bool IsRunning => _child is { HasExited: false };
@@ -149,6 +149,14 @@ public static class FanWatchdog
 
     public static string LogPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "coolant.log");
+
+    /// <summary>
+    /// El registro anterior. Al pasar de <see cref="MaxLogBytes"/>, coolant.log se renombra a este (pisando el de antes):
+    /// así, justo después de un problema, lo que pasó antes sigue ahí aunque el registro acabe de rotar.
+    /// </summary>
+    public static string OldLogPath { get; } = Path.ChangeExtension(LogPath, ".old.log");
+
+    private const long MaxLogBytes = 256 * 1024;
 
     private static bool? _bomChecked;
 
@@ -174,11 +182,17 @@ public static class FanWatchdog
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
             var info = new FileInfo(LogPath);
-            // Se borra si crece demasiado, o si es un registro viejo sin BOM (se vería con las tildes rotas).
-            if (info.Exists && (info.Length > 256 * 1024 || !HasUtf8Bom(LogPath)))
+            if (info.Exists && !HasUtf8Bom(LogPath))
             {
-                info.Delete();
+                info.Delete(); // registro muy viejo, sin BOM: se vería con las tildes rotas
                 _bomChecked = true; // el archivo nuevo se crea con BOM
+            }
+            else if (info.Exists && info.Length > MaxLogBytes)
+            {
+                // El vigilante (otro proceso) escribe en el mismo archivo; si lo rota él a la vez, aquí salta una
+                // IOException y esta línea se pierde, nada más.
+                File.Move(LogPath, OldLogPath, overwrite: true);
+                _bomChecked = true;
             }
             // UTF-8 con BOM (solo se escribe al crear el archivo): Get-Content de Windows PowerShell 5.1
             // lee sin BOM como ANSI y muestra las tildes rotas.
@@ -188,4 +202,10 @@ public static class FanWatchdog
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
+
+    /// <summary>
+    /// Apunta un error con su traza completa. En Release, Debug.WriteLine no llega a ningún sitio, y sin la traza un
+    /// informe de fallo no se puede diagnosticar.
+    /// </summary>
+    public static void LogError(string what, Exception ex) => Log($"{what}: {ex}");
 }

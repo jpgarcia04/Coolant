@@ -1,4 +1,4 @@
-; Instalador de Coolant (Inno Setup 6). Lo compila .github/workflows/instalador.yml en Windows; a mano:
+﻿; Instalador de Coolant (Inno Setup 6). Lo compila .github/workflows/instalador.yml en Windows; a mano:
 ;   dotnet publish src\Coolant -c Release -r win-x64 --self-contained true -o publish
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\coolant.iss
 ; Sale en installer\Output\Coolant-Setup.exe.
@@ -18,12 +18,14 @@ AppId={{7D5F90FA-8F61-4315-B285-258C175665DD}
 AppName=Coolant
 AppVersion={#AppVersion}
 AppVerName=Coolant {#AppVersion}
-AppPublisher=JP
+AppPublisher=jpgarcia04
 AppPublisherURL=https://github.com/jpgarcia04/Coolant
 AppSupportURL=https://github.com/jpgarcia04/Coolant/issues
 DefaultDirName={autopf}\Coolant
 DisableProgramGroupPage=yes
-DisableDirPage=auto
+; Siempre en Program Files: Coolant corre como administrador y la tarea de inicio lo arranca sin UAC, así que su
+; carpeta no puede ser una que cualquier programa pueda escribir (una carpeta nueva en C:\ o en otro disco lo es).
+DisableDirPage=yes
 ; Instalar encima de una copia hecha con dotnet publish es lo normal: sin el aviso de "la carpeta ya existe".
 DirExistsWarning=no
 PrivilegesRequired=admin
@@ -41,7 +43,7 @@ WizardStyle=modern
 ; Coolant se cierra a mano (ver PrepareToInstall), no con el Gestor de reinicio: así devuelve los ventiladores a automático.
 CloseApplications=no
 #if FileExists(AddBackslash(SourcePath) + "..\LICENSE")
-; Licencia MIT (elegida por JP el 2026-12-08); se muestra si el archivo está en el repo.
+; Licencia MIT (decidida el 2026-12-08); se muestra si el archivo está en el repo.
 LicenseFile=..\LICENSE
 #endif
 
@@ -69,6 +71,10 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [InstallDelete]
 ; Restos de versiones anteriores publicadas a mano con dotnet publish (no autocontenidas)
 Type: files; Name: "{app}\Coolant.runtimeconfig.json"
+
+[UninstallDelete]
+; XML temporal de la tarea de inicio (Coolant lo borra al momento; esto solo cubre un corte justo en ese instante)
+Type: files; Name: "{app}\coolant-task-*.xml"
 
 [Icons]
 Name: "{autoprograms}\Coolant"; Filename: "{app}\Coolant.exe"
