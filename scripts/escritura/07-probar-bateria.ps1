@@ -26,7 +26,19 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $Confirmo) { Write-Warning 'Este script escribe en el firmware. Añade -Confirmo para ejecutarlo.'; return }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-Start-Transcript -Path (Join-Path $OutDir ("07-bateria-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) | Out-Null
+$LogPath = Join-Path $OutDir ("07-bateria-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+Start-Transcript -Path $LogPath | Out-Null
+# El encabezado de la transcripción lleva tu nombre de usuario y el del equipo. Stop-Log lo quita al terminar (también si
+# el script falla), para que el archivo se pueda adjuntar tal cual en un issue público.
+function Stop-Log {
+    try { Stop-Transcript | Out-Null } catch { return }
+    try {
+        $lines = @(Get-Content -LiteralPath $LogPath -Encoding UTF8)
+        $stars = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\uFEFF?\*{10,}\s*$') { $i } })
+        if ($stars.Count -ge 2) { Set-Content -LiteralPath $LogPath -Value @($lines | Select-Object -Skip ($stars[1] + 1)) -Encoding UTF8 }
+    } catch { Write-Warning "No pude quitar tu nombre de usuario de $LogPath. Bórralo a mano antes de compartir el archivo." }
+}
+trap { Write-Host "Error: $_" -ForegroundColor Red; Stop-Log; break }
 
 $inst = Get-CimInstance -Namespace 'root/WMI' -ClassName 'BatteryControl' | Select-Object -First 1
 if (-not $inst) { throw 'No encuentro BatteryControl.' }
@@ -52,7 +64,7 @@ function Show([string]$label) {
     return $h
 }
 
-if ($SoloPoner -ge 0) { Set-Health $SoloPoner; Start-Sleep 1; [void](Show 'ahora'); Stop-Transcript | Out-Null; return }
+if ($SoloPoner -ge 0) { Set-Health $SoloPoner; Start-Sleep 1; [void](Show 'ahora'); Stop-Log; return }
 
 $orig = Show 'antes'
 $target = 1 - $orig
@@ -76,5 +88,5 @@ finally {
     $now = Show 'después'
     if ($now -eq $orig) { Write-Host 'Restaurado correctamente.' -ForegroundColor Green }
     else { Write-Warning "No se pudo verificar. Ejecuta: .\07-probar-bateria.ps1 -Confirmo -SoloPoner $orig" }
-    Stop-Transcript | Out-Null
+    Stop-Log
 }

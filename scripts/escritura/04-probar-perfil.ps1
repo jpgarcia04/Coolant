@@ -30,7 +30,19 @@ $ErrorActionPreference = 'Stop'
 if (-not $Confirmo) { Write-Warning 'Este script escribe en el firmware. Añade -Confirmo para ejecutarlo.'; return }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-Start-Transcript -Path (Join-Path $OutDir ("04-perfil-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) | Out-Null
+$LogPath = Join-Path $OutDir ("04-perfil-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+Start-Transcript -Path $LogPath | Out-Null
+# El encabezado de la transcripción lleva tu nombre de usuario y el del equipo. Stop-Log lo quita al terminar (también si
+# el script falla), para que el archivo se pueda adjuntar tal cual en un issue público.
+function Stop-Log {
+    try { Stop-Transcript | Out-Null } catch { return }
+    try {
+        $lines = @(Get-Content -LiteralPath $LogPath -Encoding UTF8)
+        $stars = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\uFEFF?\*{10,}\s*$') { $i } })
+        if ($stars.Count -ge 2) { Set-Content -LiteralPath $LogPath -Value @($lines | Select-Object -Skip ($stars[1] + 1)) -Encoding UTF8 }
+    } catch { Write-Warning "No pude quitar tu nombre de usuario de $LogPath. Bórralo a mano antes de compartir el archivo." }
+}
+trap { Write-Host "Error: $_" -ForegroundColor Red; Stop-Log; break }
 
 $GUID_GAMING = '7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56'
 $NAMES = @{ 0 = 'Silencioso'; 1 = 'Equilibrado'; 4 = 'Rendimiento'; 5 = 'Turbo'; 6 = 'Eco' }
@@ -68,14 +80,14 @@ function Show-State($label) {
 }
 
 if ($SoloRestaurar -ge 0) {
-    [void](Set-Profile $SoloRestaurar); [void](Show-State 'ahora'); Stop-Transcript | Out-Null; return
+    [void](Set-Profile $SoloRestaurar); [void](Show-State 'ahora'); Stop-Log; return
 }
 
 $supported = Get-Misc 0x0A
 if (-not ($supported -band (1 -shl $Destino))) { throw "El firmware no anuncia el perfil $Destino como soportado (bitmap 0x$('{0:X}' -f $supported))." }
 
 $orig = Show-State 'antes'
-if ($orig -eq $Destino) { Write-Warning "Ya estás en $($NAMES[$Destino]). Elige otro -Destino."; Stop-Transcript | Out-Null; return }
+if ($orig -eq $Destino) { Write-Warning "Ya estás en $($NAMES[$Destino]). Elige otro -Destino."; Stop-Log; return }
 Write-Host "Perfil original guardado: $orig ($($NAMES[$orig])). Se restaurará al final pase lo que pase."
 
 try {
@@ -95,5 +107,5 @@ finally {
     $now = Show-State 'después'
     if ($ok -and $now -eq $orig) { Write-Host 'Restaurado correctamente.' -ForegroundColor Green }
     else { Write-Warning "No se pudo verificar la restauración. Ejecuta: .\04-probar-perfil.ps1 -Confirmo -SoloRestaurar $orig" }
-    Stop-Transcript | Out-Null
+    Stop-Log
 }

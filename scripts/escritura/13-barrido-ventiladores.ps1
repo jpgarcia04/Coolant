@@ -2,7 +2,8 @@
   Coolant - 13 Barrido de ventiladores: RPM y ruido frente a % (ESCRITURA)
   ESCRIBE en el firmware, con las mismas dos llamadas ya probadas en 06 y en la app:
     SetGamingFanBehavior (modo 1 = auto, 3 = manual) y SetGamingFanSpeed (1 = CPU, 4 = GPU).
-  No usa ninguna escritura nueva. Necesita el OK explícito de JP antes de correrlo.
+  No usa ninguna escritura nueva. Córrelo solo en tu portátil y sabiendo lo que hace (en este proyecto, con el OK
+  explícito del mantenedor; ver AGENTS.md).
 
   Para qué (docs/curvas.md):
     - Saber qué RPM da cada % en cada ventilador (30 a 100 %), para traducir la curva de fábrica
@@ -42,7 +43,19 @@ if (-not $Confirmo) { Write-Warning 'Este script escribe en el firmware. Añade 
 $Pasos = $Pasos | Where-Object { $_ -ge 30 -and $_ -le 100 } | Sort-Object -Unique
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-Start-Transcript -Path (Join-Path $OutDir "13-barrido-$stamp.txt") | Out-Null
+$LogPath = Join-Path $OutDir "13-barrido-$stamp.txt"
+Start-Transcript -Path $LogPath | Out-Null
+# El encabezado de la transcripción lleva tu nombre de usuario y el del equipo. Stop-Log lo quita al terminar (también si
+# el script falla), para que el archivo se pueda adjuntar tal cual en un issue público.
+function Stop-Log {
+    try { Stop-Transcript | Out-Null } catch { return }
+    try {
+        $lines = @(Get-Content -LiteralPath $LogPath -Encoding UTF8)
+        $stars = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\uFEFF?\*{10,}\s*$') { $i } })
+        if ($stars.Count -ge 2) { Set-Content -LiteralPath $LogPath -Value @($lines | Select-Object -Skip ($stars[1] + 1)) -Encoding UTF8 }
+    } catch { Write-Warning "No pude quitar tu nombre de usuario de $LogPath. Bórralo a mano antes de compartir el archivo." }
+}
+trap { Write-Host "Error: $_" -ForegroundColor Red; Stop-Log; break }
 $csv = Join-Path $OutDir "13-barrido-$stamp.csv"
 
 $GUID_GAMING = '7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56'
@@ -95,9 +108,9 @@ Write-Host ("Antes: CPU {0} °C, GPU {1} °C, ventCPU {2} RPM, ventGPU {3} RPM (
 if ($PedirRuido) { $fondo = Read-Host 'dB en reposo, tal como está ahora (Enter para saltar)' }
 
 Write-Host "`nPaso 1: probar la vuelta a automático (no debería cambiar nada)."
-if (-not (Set-Mode $MODE_AUTO)) { Write-Warning 'El firmware rechazó el modo auto. Me paro sin tocar nada más.'; Stop-Transcript | Out-Null; return }
+if (-not (Set-Mode $MODE_AUTO)) { Write-Warning 'El firmware rechazó el modo auto. Me paro sin tocar nada más.'; Stop-Log; return }
 $m = Get-Mode
-if ($m[0] -ne $MODE_AUTO -or $m[1] -ne $MODE_AUTO) { Write-Warning 'El modo leído no es auto/auto. Me paro.'; Stop-Transcript | Out-Null; return }
+if ($m[0] -ne $MODE_AUTO -or $m[1] -ne $MODE_AUTO) { Write-Warning 'El modo leído no es auto/auto. Me paro.'; Stop-Log; return }
 Write-Host 'Reversión probada.' -ForegroundColor Green
 
 $results = @()
@@ -129,5 +142,5 @@ finally {
         if ($PedirRuido -and $fondo) { Write-Host "Ruido de fondo / reposo en auto: $fondo dB" }
         Write-Host "CSV: $csv"
     }
-    Stop-Transcript | Out-Null
+    Stop-Log
 }

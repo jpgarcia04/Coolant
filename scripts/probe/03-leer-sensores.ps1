@@ -18,8 +18,19 @@ param(
 
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$log = Join-Path $OutDir ("03-sensores-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-Start-Transcript -Path $log | Out-Null
+$LogPath = Join-Path $OutDir ("03-sensores-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+Start-Transcript -Path $LogPath | Out-Null
+# El encabezado de la transcripción lleva tu nombre de usuario y el del equipo. Stop-Log lo quita al terminar (también si
+# el script falla), para que el archivo se pueda adjuntar tal cual en un issue público.
+function Stop-Log {
+    try { Stop-Transcript | Out-Null } catch { return }
+    try {
+        $lines = @(Get-Content -LiteralPath $LogPath -Encoding UTF8)
+        $stars = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\uFEFF?\*{10,}\s*$') { $i } })
+        if ($stars.Count -ge 2) { Set-Content -LiteralPath $LogPath -Value @($lines | Select-Object -Skip ($stars[1] + 1)) -Encoding UTF8 }
+    } catch { Write-Warning "No pude quitar tu nombre de usuario de $LogPath. Bórralo a mano antes de compartir el archivo." }
+}
+trap { Write-Host "Error: $_" -ForegroundColor Red; Stop-Log; break }
 
 $GUID_GAMING  = '7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56'
 $GUID_BATTERY = '79772EC5-04B1-4BFD-843C-61E7F77B6CC9'
@@ -141,5 +152,5 @@ if ($battery) {
     } catch { Write-Warning "GetBatteryHealthControlStatus falló: $_" }
 }
 
-Stop-Transcript | Out-Null
-Write-Host "`nGuardado en: $log" -ForegroundColor Green
+Stop-Log
+Write-Host "`nGuardado en: $LogPath" -ForegroundColor Green

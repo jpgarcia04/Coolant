@@ -35,7 +35,19 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $Confirmo) { Write-Warning 'Este script escribe en el firmware. Añade -Confirmo para ejecutarlo.'; return }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-Start-Transcript -Path (Join-Path $OutDir ("06-ventiladores-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) | Out-Null
+$LogPath = Join-Path $OutDir ("06-ventiladores-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+Start-Transcript -Path $LogPath | Out-Null
+# El encabezado de la transcripción lleva tu nombre de usuario y el del equipo. Stop-Log lo quita al terminar (también si
+# el script falla), para que el archivo se pueda adjuntar tal cual en un issue público.
+function Stop-Log {
+    try { Stop-Transcript | Out-Null } catch { return }
+    try {
+        $lines = @(Get-Content -LiteralPath $LogPath -Encoding UTF8)
+        $stars = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\uFEFF?\*{10,}\s*$') { $i } })
+        if ($stars.Count -ge 2) { Set-Content -LiteralPath $LogPath -Value @($lines | Select-Object -Skip ($stars[1] + 1)) -Encoding UTF8 }
+    } catch { Write-Warning "No pude quitar tu nombre de usuario de $LogPath. Bórralo a mano antes de compartir el archivo." }
+}
+trap { Write-Host "Error: $_" -ForegroundColor Red; Stop-Log; break }
 
 $GUID_GAMING = '7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56'
 $FANMODE = @{ 0 = '?(0)'; 1 = 'auto'; 2 = 'máximo'; 3 = 'manual' }
@@ -92,15 +104,15 @@ function Restore-Auto {
     else { Write-Warning 'No se pudo verificar el modo automático. Ejecuta: .\06-probar-ventiladores.ps1 -Confirmo -SoloAuto' }
 }
 
-if ($SoloAuto) { Restore-Auto; Stop-Transcript | Out-Null; return }
+if ($SoloAuto) { Restore-Auto; Stop-Log; return }
 
 [void](Show 'antes')
 
 # Paso 2: probar la reversión antes que nada
 Write-Host "`nPaso 1: probar la vuelta a automático (no debería cambiar nada)."
-if (-not (Set-Mode $MODE_AUTO)) { Write-Warning 'El firmware rechazó el modo auto. Me paro sin tocar nada más.'; Stop-Transcript | Out-Null; return }
+if (-not (Set-Mode $MODE_AUTO)) { Write-Warning 'El firmware rechazó el modo auto. Me paro sin tocar nada más.'; Stop-Log; return }
 $m = Get-Mode
-if ($m[0] -ne $MODE_AUTO -or $m[1] -ne $MODE_AUTO) { Write-Warning 'El modo leído no es auto/auto. Me paro.'; Stop-Transcript | Out-Null; return }
+if ($m[0] -ne $MODE_AUTO -or $m[1] -ne $MODE_AUTO) { Write-Warning 'El modo leído no es auto/auto. Me paro.'; Stop-Log; return }
 Write-Host 'Reversión probada.' -ForegroundColor Green
 
 try {
@@ -118,5 +130,5 @@ try {
 catch { Write-Warning "$_" }
 finally {
     Restore-Auto
-    Stop-Transcript | Out-Null
+    Stop-Log
 }
