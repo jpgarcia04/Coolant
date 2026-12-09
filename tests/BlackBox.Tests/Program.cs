@@ -6,6 +6,13 @@ static class T
     static void Check(bool c, string m) { Console.WriteLine((c ? "ok   " : "FAIL ") + m); if (!c) fails++; }
     static readonly DateTime T0 = new(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
 
+    // Abrir, leer y cerrar: en Windows un archivo abierto no se puede reescribir ni borrar.
+    static List<BlackBoxRecord> ReadFile(string path, int capacity)
+    {
+        using var b = new BlackBox(path, capacity);
+        return b.ReadAll();
+    }
+
     static int Main()
     {
         string dir = Path.Combine(Path.GetTempPath(), "coolant-bb-" + Guid.NewGuid().ToString("N"));
@@ -34,7 +41,7 @@ static class T
 
         // ── Escritura y reapertura (sobrevive a cerrar Coolant) ──
         bb.Dispose();
-        var bb2 = new BlackBox(p1, capacity: 100);
+        using var bb2 = new BlackBox(p1, capacity: 100);
         rows = bb2.ReadAll();
         Check(rows.Count == 2 && rows[1].CpuTemp == 59, $"tras cerrar y abrir siguen las 2 filas ({rows.Count})");
         Check(new FileInfo(p1).Length == 32 + 100 * 16, "tamaño fijo: cabecera + capacidad × 16 bytes");
@@ -55,7 +62,7 @@ static class T
         for (int i = 0; i < 173; i++)
             if (ring.Sample(T0.AddSeconds(i * 10), i % 100, 30, 5, 50, null, null, null, 0, null, 0)) { ring.Flush(false); flushes++; }
         ring.Dispose();
-        rows = new BlackBox(p2, capacity: 50).ReadAll();
+        rows = ReadFile(p2, capacity: 50);
         bool ordered = rows.Zip(rows.Skip(1)).All(z => z.Second.Time == z.First.Time + 10);
         Check(rows.Count == 50 && ordered && rows[^1].CpuTemp == 72, $"173 filas en un anillo de 50: quedan las 50 últimas, en orden ({rows.Count}, última {rows[^1].CpuTemp})");
         Check(new FileInfo(p2).Length == 32 + 50 * 16, "el archivo no crece");
@@ -67,8 +74,8 @@ static class T
         Check(bad.ReadAll().Count == 0, "archivo dañado: se empieza vacío");
         bad.Sample(T0, 60, 50, 10, 50, null, null, null, 0, null, 0);
         bad.Dispose();
-        Check(new BlackBox(p2, capacity: 50).ReadAll().Count == 1, "y vuelve a escribir bien");
-        Check(new BlackBox(p2, capacity: 60).ReadAll().Count == 0, "otra capacidad: se rehace");
+        Check(ReadFile(p2, capacity: 50).Count == 1, "y vuelve a escribir bien");
+        Check(ReadFile(p2, capacity: 60).Count == 0, "otra capacidad: se rehace");
 
         // ── 48 h reales: tamaño ──
         Check(BlackBox.DefaultCapacity == 17280 && 32 + 17280 * 16 < 280_000, "48 h a una fila cada 10 s = 17 280 filas, ~270 KB");
@@ -97,7 +104,7 @@ static class T
         long len = new FileInfo(p3).Length;
         s.Sample(T0.AddSeconds(700), 50, 40, 1, 1, null, null, null, 0, null, 0);
         s.Flush(closeBucket: true);
-        Check(new FileInfo(p3).Length == len && new BlackBox(p3, 100).ReadAll().Count == 4, "tras cerrar no escribe más (ProcessExit tardío)");
+        Check(new FileInfo(p3).Length == len && ReadFile(p3, 100).Count == 4, "tras cerrar no escribe más (ProcessExit tardío)");
 
         // ── Anillo dando la vuelta con lecturas a trozos (más de 256 filas, cruzando el final del archivo) ──
         string p4 = Path.Combine(dir, "d.bin");
@@ -105,7 +112,7 @@ static class T
         for (int i = 0; i < 2600; i++)
             if (big.Sample(T0.AddSeconds(i * 10), i % 90 + 10, 30, 5, 50, null, null, null, 0, null, 0)) big.Flush(false);
         big.Dispose();
-        rows = new BlackBox(p4, capacity: 1000).ReadAll();
+        rows = ReadFile(p4, capacity: 1000);
         bool seq = rows.Zip(rows.Skip(1)).All(z => z.Second.Time == z.First.Time + 10);
         Check(rows.Count == 1000 && seq && rows[0].Time == (uint)new DateTimeOffset(T0.AddSeconds(1600 * 10)).ToUnixTimeSeconds(),
             $"2600 filas en un anillo de 1000: las 1000 últimas, seguidas y en orden ({rows.Count})");
