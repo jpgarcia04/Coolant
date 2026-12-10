@@ -152,7 +152,7 @@ dotnet run -c Release
   - Fecha en CHANGELOG (`cbcb433`), PR 17 fusionado con squash en main (`45f3ee0`, mismo árbol que la cabeza del PR) y etiqueta `v1.2.0` subida desde el portátil. La Release la creó el workflow: `Coolant-Setup.exe` (37 380 494 bytes, SHA-256 `01d308d4147108b80c8852773335326f6d81fa080e11c8a2f7639df1754baf58`) y `SHA256SUMS.txt`. Descargado en el portátil y SHA-256 comprobado.
   - **Instalación: pendiente de JP.** El instalador pide administrador, y una sesión de Claude no puede aceptar el aviso de UAC (sale en el escritorio seguro). Está en `Descargas\Coolant-1.2.0\Coolant-Setup.exe`. Mientras tanto, el portátil sigue con la 1.2.0 del artefacto del PR (`1.2.0+2cd71d8…`), que es el mismo código: instalar la de la Release solo cambia a la compilación oficial.
   - Repaso antes de abrirlo, en solo lectura: en toda la historia (ramas, etiquetas y cabezas de los PR) no hay secretos ni datos personales (usuario de Windows, nombre del equipo, correo, rutas de OneDrive), y tampoco en las descripciones de los PR, los comentarios ni las Releases. El correo de JP sigue en los metadatos de sus commits y etiquetas, como decidió el 2026-12-09.
-  - Repo público y comprobado sin sesión (repo, Release y API). *Private vulnerability reporting* activado (la API devuelve `"enabled": true`), que es lo que enlaza SECURITY.md. El escaneo de secretos y la protección de push salen desactivados en la configuración del repo: activarlos si JP quiere.
+  - Repo público y comprobado sin sesión (repo, Release y API). *Private vulnerability reporting* activado (la API devuelve `"enabled": true`), que es lo que enlaza SECURITY.md. El escaneo de secretos y la protección de push venían desactivados; activados el mismo día con el OK de JP (la API los da como `enabled`, sin alertas abiertas).
 
 ## Pendiente
 
@@ -168,7 +168,7 @@ dotnet run -c Release
 10. Después de la 1.0 (decidido por JP el 2026-12-08, ver [propuestas/asesor-y-mcp.md](propuestas/asesor-y-mcp.md)): **perfil por app con reglas puestas por JP** (cambio de perfil automático: necesita su OK y una prueba antes de activarlo) y **MCP fase 1** (`coolant-mcp.exe` + named pipe; confirmación y límite dentro de Coolant). Descartados: asesor que aprende, grabadora, A/B, PresentMon y ODR.
 11. **Caja negra (1.1): seguir vigilando** que tras suspender o apagar y volver se vean los huecos rayados y la marca de arranque (aún no visto en el portátil).
 12. **1.2.0: probada (2026-12-09) y publicada (2026-12-10).** Solo falta que JP instale la de la Release encima de la del artefacto: `Descargas\Coolant-1.2.0\Coolant-Setup.exe`, pide administrador.
-13. Repo público y *Private vulnerability reporting*: hecho (2026-12-10). Opcional: activar el escaneo de secretos y la protección de push en la configuración de seguridad del repo, y firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
+13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
 
 ## Decisiones
 
