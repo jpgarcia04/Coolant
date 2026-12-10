@@ -2,7 +2,7 @@
 
 Los cambios importantes de cada versión de Coolant, de la más nueva a la más antigua. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones, [Semantic Versioning](https://semver.org/lang/es/).
 
-## [1.2.0] - sin publicar
+## [1.2.0] - 2026-12-10
 
 Revisión a fondo antes de abrir el repositorio: protección de los ventiladores más estricta, .NET 10 y documentación para colaborar.
 
