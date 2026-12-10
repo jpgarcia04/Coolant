@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-10 (Coolant 1.2.0 publicada y repo público).
+Última actualización: 2026-12-10 (pestaña Ajustes y Acerca de, en PR para la 1.3.0).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
@@ -153,6 +153,15 @@ dotnet run -c Release
   - **Instalación: la hizo JP**, porque el instalador pide administrador y una sesión de Claude no puede aceptar el aviso de UAC (sale en el escritorio seguro). Se le dejó el instalador comprobado en `Descargas\Coolant-1.2.0\Coolant-Setup.exe`. Instalado encima de la 1.2.0 del artefacto del PR (`1.2.0+2cd71d8…`, mismo código) a las 20:20: el `.exe` declara `1.2.0+45f3ee0…` (el commit de main), y en `coolant.log` sale "coolant 1.2.0: modelo Nitro ANV15-51", la primera apertura tras instalar tardó 757 ms (lo normal en la primera), la RAM quedó en 42 MB al terminar la animación y no hay ningún error. La tarea de inicio sigue apuntando a `C:\Program Files\Coolant\Coolant.exe --tray`.
   - Repaso antes de abrirlo, en solo lectura: en toda la historia (ramas, etiquetas y cabezas de los PR) no hay secretos ni datos personales (usuario de Windows, nombre del equipo, correo, rutas de OneDrive), y tampoco en las descripciones de los PR, los comentarios ni las Releases. El correo de JP sigue en los metadatos de sus commits y etiquetas, como decidió el 2026-12-09.
   - Repo público y comprobado sin sesión (repo, Release y API). *Private vulnerability reporting* activado (la API devuelve `"enabled": true`), que es lo que enlaza SECURITY.md. El escaneo de secretos y la protección de push venían desactivados; activados el mismo día con el OK de JP (la API los da como `enabled`, sin alertas abiertas).
+
+- 2026-12-10: **descripción del repo en GitHub** (pedida por JP): bilingüe, con temas y la web apuntando a `/releases/latest`. La puso JP a mano, porque desde el entorno de Claude el proxy no deja cambiar los ajustes del repo (403).
+- 2026-12-10: **pestaña Ajustes y «Acerca de»** (pedida por JP, ahora que el repo es público; versión 1.3.0, en PR). Lo que nota el usuario está en CHANGELOG.md.
+  - `UI/SettingsPage.cs`, abierta con el icono de deslizadores de la barra o con *Ajustes…* en el menú del icono. Las casillas del menú (Iniciar con Windows, Animación al abrir, Tecla NitroSense, Sugerencias de perfil y *Editar reglas por app…*, Caja negra) pasan a la página sin cambiar su lógica: TrayContext usa los mismos métodos (`ToggleAutostart`, `ToggleNitroKey`, `ToggleSuggestions`...), y en vez de marcar una casilla actualiza la página. El estado de la tarea de inicio se consulta (fuera del hilo de la interfaz) al abrir la pestaña y después de cambiarlo. El atajo de carga se muestra, no se configura (sigue fijo).
+  - «Acerca de»: «Hecho por Juan Pablo García» y @jpgarcia04 (lo eligió JP), versión, memoria, tiempo en abrir, modelo y si el control de ventiladores está probado, y enlaces al repo, a *Informar de un problema* y a `%LOCALAPPDATA%\Coolant`. Coolant corre como administrador, así que los enlaces se abren con `%WINDIR%\explorer.exe` (`Platform/ShellOpen.cs`), que nunca se queda elevado: con ShellExecute, el navegador arrancaría como administrador.
+  - Ajustes nuevos: ninguno. La maqueta tenía "Color de acento" y "Animación Siempre/Al iniciar/Nunca", que la app no tiene: solo con el OK de JP.
+  - Coste: sin consultas al firmware ni escrituras nuevas; la página solo se dibuja mientras se ve (se repinta con cada lectura para la memoria). Al arrancar solo se crea un panel oculto más, y el menú del icono tiene 5 elementos menos.
+  - Probado aquí: compila sin avisos. La página se dibujó a PNG en Linux (con fuentes del sistema) en ancho normal, ventana vertical de 1080 px y 860×544 desplazada. **Falta probar en el portátil:** RAM y arranque frente a la 1.2.0 (~41 MB, ~435 ms; regla de JP: +≤3 MB y el arranque no puede empeorar), los interruptores (sobre todo Iniciar con Windows y aprender la tecla NitroSense), la rueda en una ventana baja y que los enlaces abran el navegador **sin elevar** (Administrador de tareas > Detalles > columna "Elevado": No).
+  - El PR 19 (gota de la bandeja con color, otro hilo) añade `TrayHeatIcon` como casilla del menú: el PR que entre segundo en main la pasa a Ajustes (llamando a `UpdateTrayIcon`).
 
 ## Pendiente
 

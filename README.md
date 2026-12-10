@@ -74,7 +74,7 @@ Otros Acer con NitroSense usan la misma interfaz WMI (`AcerGamingFunction`), as�
 1. Descarga **`Coolant-Setup.exe`** de la [última versión](https://github.com/jpgarcia04/coolant/releases/latest).
 2. Ejecútalo. Windows pedirá permiso de administrador: Coolant lo necesita para hablar con el firmware, igual que NitroSense.
 3. El instalador lo deja en `C:\Program Files\Coolant`, con acceso directo en el menú Inicio (y en el escritorio, si lo marcas). La casilla **Iniciar Coolant con Windows** viene marcada: arranca en la bandeja, sin aviso de UAC. Al iniciar sesión espera 3 minutos antes de hablar con el firmware (ver [Problemas conocidos](#problemas-conocidos)); mientras, el icono muestra la cuenta atrás.
-4. El icono de la gota aparece junto al reloj. Desde su menú puedes activar **Tecla NitroSense abre Coolant**.
+4. El icono de la gota aparece junto al reloj. En **Ajustes** (el icono de la derecha de la ventana, o *Ajustes…* en el menú del icono) puedes activar **Tecla NitroSense abre Coolant** y el resto de opciones. En *Acerca de* están la versión y los enlaces para informar de un problema.
 
 **El instalador todavía no está firmado**, así que Windows SmartScreen puede avisar de "editor desconocido". Cada versión publica el SHA-256 de `Coolant-Setup.exe` para que compruebes que es el original: `Get-FileHash .\Coolant-Setup.exe` tiene que dar el mismo valor (más en [SECURITY.md](SECURITY.md)).
 

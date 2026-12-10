@@ -24,7 +24,7 @@ internal sealed class MainForm : Form
         (PerformanceProfile.Turbo, "Turbo"),
     ];
 
-    private enum Page { Home, Fans, History }
+    private enum Page { Home, Fans, History, Settings }
 
     private readonly (PerformanceProfile Profile, string Name)[] _profiles;
     private readonly List<CurveSet> _curves;
@@ -36,9 +36,12 @@ internal sealed class MainForm : Form
     private readonly bool _batterySupported;
     private readonly HomeState _home = new();
     private readonly HeroView _hero;
-    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert, _historyPanel;
+    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert, _historyPanel, _settingsPanel;
     // Historial (caja negra): los datos solo se leen al abrir la pestaña y se sueltan al salir de ella.
     private readonly HistoryPage _history;
+
+    /// <summary>Pestaña Ajustes (preferencias y «Acerca de»). TrayContext le pone el estado y escucha sus eventos.</summary>
+    internal SettingsPage Settings { get; }
     // Por debajo de este ancho (px lógicos) el panel de supervisión se oculta: lo que muestra ya está en el Inicio,
     // y así caben los medidores y los módulos (monitor vertical). El aviso del EC va en una franja aparte.
     private const int RailMinWidth = 1300;
@@ -76,6 +79,7 @@ internal sealed class MainForm : Form
     public event Action? SuggestionApplied;   // sugerencia de perfil: aplicar (lo decide el usuario)
     public event Action? SuggestionDismissed; // sugerencia de perfil: esconder un rato
     public event Action? HistoryExportRequested; // Historial: exportar a CSV
+    public event Action? SettingsOpened; // se ve la pestaña Ajustes (para consultar la tarea de inicio con Windows)
 
     // Hidden: propiedades de código, no del diseñador de WinForms (que esta ventana dibujada a mano no usa). Desde .NET 9
     // el analizador WFO1000 exige decirlo.
@@ -117,9 +121,13 @@ internal sealed class MainForm : Form
         _fansPage = new DrawnPanel(DrawFansPage) { Dock = DockStyle.Fill, Visible = false };
         _historyPanel = new DrawnPanel((g, r, p) => _history!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
         _history = new HistoryPage(ReadHistory, _historyPanel.Invalidate, () => HistoryExportRequested?.Invoke());
+        _settingsPanel = new DrawnPanel((g, r, p) => Settings!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
+        Settings = new SettingsPage(_settingsPanel.Invalidate);
+        _settingsPanel.Wheel = Settings.Wheel;
         Controls.Add(_homePage);
         Controls.Add(_fansPage);
         Controls.Add(_historyPanel);
+        Controls.Add(_settingsPanel);
         Controls.Add(_rail);
         Controls.Add(_alert); // bajo la barra, a todo lo ancho
         Controls.Add(_bar);
@@ -155,7 +163,7 @@ internal sealed class MainForm : Form
     // ── Estado que llega de TrayContext ───────────────────────────────────────────
 
     /// <summary>Tiempo de arranque hasta la ventana. No se llama al arrancar en la bandeja con Windows (ahí incluye la espera a WMI).</summary>
-    public void SetStartupTime(TimeSpan t) => _startup = t;
+    public void SetStartupTime(TimeSpan t) => Settings.Startup = _startup = t;
 
     /// <summary>Refleja el estado manual/auto sin disparar eventos (por ejemplo, tras una vuelta a auto por temperatura).</summary>
     public void SetFanManualUi(bool manual) => SetFanModeUi(manual ? FanUiMode.Manual : FanUiMode.Auto);
@@ -228,13 +236,15 @@ internal sealed class MainForm : Form
         if (s.GpuTemp is int gt and > 0) Push(_gpuHist, gt); // sin los 0 del reposo, que no son temperatura
 
         using var me = Process.GetCurrentProcess();
-        _selfText = $"Coolant: {me.PrivateMemorySize64 / (1024 * 1024)} MB" +
+        Settings.MemoryMb = me.PrivateMemorySize64 / (1024 * 1024);
+        _selfText = $"Coolant: {Settings.MemoryMb} MB" +
                     (_startup > TimeSpan.Zero ? $" · arranque {_startup.TotalMilliseconds:F0} ms" : "");
 
         _hero.DataChanged();
         _rail.Invalidate();
         InvalidateControls();
         if (_page == Page.History && WindowState != FormWindowState.Minimized) _history.Tick();
+        if (_page == Page.Settings) _settingsPanel.Invalidate(); // la memoria de «Acerca de»
     }
 
     /// <summary>Uso de CPU/GPU y RAM de Windows, cada segundo con la ventana visible.</summary>
@@ -271,6 +281,7 @@ internal sealed class MainForm : Form
         {
             if (_page == Page.Home) StartFrames();
             if (_page == Page.History && !_history.Loaded) _history.Load();
+            if (_page == Page.Settings) SettingsOpened?.Invoke();
             _statsTick.Start();
             return;
         }
@@ -311,11 +322,16 @@ internal sealed class MainForm : Form
         _homePage.Visible = page == Page.Home;
         _fansPage.Visible = page == Page.Fans;
         _historyPanel.Visible = page == Page.History;
+        _settingsPanel.Visible = page == Page.Settings;
         if (page == Page.History) _history.Load(); else _history.Release();
+        if (page == Page.Settings && Visible) SettingsOpened?.Invoke();
         if (page == Page.Home && Visible) StartFrames();
         else { _frames.Stop(); _hero.ReleaseCaches(); }
         _bar.Invalidate();
     }
+
+    /// <summary>Abre la pestaña Ajustes (desde el menú del icono). Si la ventana está oculta, se ve al mostrarla.</summary>
+    public void ShowSettings() => ShowPage(Page.Settings);
 
     // ── Acciones ──────────────────────────────────────────────────────────────────
 
@@ -371,12 +387,33 @@ internal sealed class MainForm : Form
             panel.Hit(new RectangleF(x - 8, 8, w + 16, r.Height - 12), () => ShowPage(target));
             x += w + 26;
         }
+        // Ajustes: icono de deslizadores a la derecha, como en la maqueta
+        var gear = new RectangleF(r.Width - 16 - 34, (r.Height - 34) / 2, 34, 34);
+        bool gearOn = _page == Page.Settings;
+        using (var gp = Gfx.Rounded(gear, 8))
+        {
+            if (gearOn) using (var gf = new SolidBrush(Color.FromArgb(28, Accent))) g.FillPath(gf, gp);
+            using var gb = new Pen(gearOn ? Accent : Gfx.Line, gearOn ? 1.4f : 1f);
+            g.DrawPath(gb, gp);
+        }
+        using (var ip = new Pen(gearOn ? Gfx.Text : Gfx.Muted, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            // Trazo de la maqueta (caja de 24): líneas en y=7 y y=17 con un mando en cada una
+            float s = 20 / 24f, ox = gear.X + 7, oy = gear.Y + 7;
+            PointF P(float px, float py) => new(ox + px * s, oy + py * s);
+            g.DrawLine(ip, P(4, 7), P(14, 7)); g.DrawLine(ip, P(18, 7), P(20, 7));
+            g.DrawLine(ip, P(4, 17), P(8, 17)); g.DrawLine(ip, P(12, 17), P(20, 17));
+            g.DrawEllipse(ip, ox + 14 * s, oy + 5 * s, 4 * s, 4 * s);
+            g.DrawEllipse(ip, ox + 8 * s, oy + 15 * s, 4 * s, 4 * s);
+        }
+        panel.Hit(gear, () => ShowPage(Page.Settings));
         if (!_rail.Visible && _selfText.Length > 0)
         {
             using var fs = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
             using var db = new SolidBrush(Gfx.Dim);
             var sz = g.MeasureString(_selfText, fs);
-            if (r.Width - sz.Width - 20 > x) g.DrawString(_selfText, fs, db, r.Width - sz.Width - 20, (r.Height - sz.Height) / 2);
+            float right = gear.X - 14;
+            if (right - sz.Width > x) g.DrawString(_selfText, fs, db, right - sz.Width, (r.Height - sz.Height) / 2);
         }
     }
 
