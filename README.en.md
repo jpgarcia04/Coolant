@@ -56,6 +56,7 @@ Coolant talks to the laptop through **the same Acer WMI functions NitroSense use
 - **Stuck-EC detector.** If the laptop's embedded controller starts reporting impossible data (CPU at 25 °C under load, fans stopped with a hot CPU), Coolant warns you and tells you what to do. See [Known issues](#known-issues).
 - **History (black box).** Keeps the last 48 h of temperatures, load and fan mode in a fixed ~270 KB file, with no extra firmware queries. The History tab (Historial) shows it as charts and exports it to CSV: handy to see what happened when something felt off.
 - **Start with Windows** in the tray, without a UAC prompt on every boot.
+- **The tray drop changes colour** (amber, orange, red) when the CPU or GPU heats up while the window is closed, with no extra firmware queries. On Windows 11, drag the icon onto the taskbar to keep it in sight.
 - **Actually lightweight.** With the window closed it only reads what it needs, and it stays idle during sleep, with the screen off or while NitroSense is open.
 
 <p align="center">

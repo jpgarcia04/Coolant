@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Pruebas del editor de curvas y del detector de EC colgado, sin hardware:
+  <!-- Pruebas del editor de curvas, del detector de EC colgado y del color de la gota de la bandeja, sin hardware:
        dotnet run, con la opción project, en tests\FanEditor.Tests -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="..\..\src\Coolant\Hardware\CurveEdit.cs" Link="CurveEdit.cs" />
     <Compile Include="..\..\src\Coolant\Hardware\EcHangDetector.cs" Link="EcHangDetector.cs" />
+    <Compile Include="..\..\src\Coolant\UI\TrayHeat.cs" Link="TrayHeat.cs" />
   </ItemGroup>
 </Project>
