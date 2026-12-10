@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-09 (revisión antes de hacer público el repo; Coolant 1.2.0 en PR, falta probarla en el portátil).
+Última actualización: 2026-12-10 (Coolant 1.2.0 publicada y repo público).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
@@ -147,6 +147,12 @@ dotnet run -c Release
   - CI: el paso de pruebas solo miraba el código de salida de la última; ahora cada una. Permisos mínimos, acciones con Node 24, Inno Setup fijado a la 6, la etiqueta tiene que coincidir con la versión del csproj, y la Release lleva las notas de CHANGELOG.md y `SHA256SUMS.txt`. Nuevo: `Coolant.sln`, `tests/FanCurve.Tests`, CONTRIBUTING.md, SECURITY.md, CHANGELOG.md y plantillas de issue y de PR.
   - Probado aquí (Linux, SDK 10.0.115): la app compila sin avisos y pasan las 4 baterías de pruebas (106 comprobaciones: FanCurve 38, ProfileAdvisor 27, BlackBox 24, FanEditor 17).
   - Fuera a propósito: DPI distinto del 100 % (solo si JP ve algo raro), mutex global entre sesiones de Windows y atajos de teclado en la ventana.
+- 2026-12-09: **1.2.0 probada por JP en el portátil** con el instalador del artefacto del PR, en dos rondas: modelo reconocido ("Nitro ANV15-51", sin bloqueo), arranque normal 411-435 ms, firmware a 3 consultas/s sin ninguna lenta, Manual al 50 % con la GPU en reposo unos 3 min sin volver solo a automático, cuenta atrás de 3 min con la ventana abriéndose al terminarla y ningún error en `coolant.log`. RAM: 41 MB con `ConcurrentGarbageCollection=false` (ver arriba). Los decimales salen con punto ("10.2 de 16 GB") porque el portátil tiene el formato regional de México: es lo correcto.
+- 2026-12-10: **Coolant 1.2.0 publicada y repo público.** Lo hizo Claude desde el portátil de JP, con su OK ("toma control y hazlo, todo lo que puedas"):
+  - Fecha en CHANGELOG (`cbcb433`), PR 17 fusionado con squash en main (`45f3ee0`, mismo árbol que la cabeza del PR) y etiqueta `v1.2.0` subida desde el portátil. La Release la creó el workflow: `Coolant-Setup.exe` (37 380 494 bytes, SHA-256 `01d308d4147108b80c8852773335326f6d81fa080e11c8a2f7639df1754baf58`) y `SHA256SUMS.txt`. Descargado en el portátil y SHA-256 comprobado.
+  - **Instalación: la hizo JP**, porque el instalador pide administrador y una sesión de Claude no puede aceptar el aviso de UAC (sale en el escritorio seguro). Se le dejó el instalador comprobado en `Descargas\Coolant-1.2.0\Coolant-Setup.exe`. Instalado encima de la 1.2.0 del artefacto del PR (`1.2.0+2cd71d8…`, mismo código) a las 20:20: el `.exe` declara `1.2.0+45f3ee0…` (el commit de main), y en `coolant.log` sale "coolant 1.2.0: modelo Nitro ANV15-51", la primera apertura tras instalar tardó 757 ms (lo normal en la primera), la RAM quedó en 42 MB al terminar la animación y no hay ningún error. La tarea de inicio sigue apuntando a `C:\Program Files\Coolant\Coolant.exe --tray`.
+  - Repaso antes de abrirlo, en solo lectura: en toda la historia (ramas, etiquetas y cabezas de los PR) no hay secretos ni datos personales (usuario de Windows, nombre del equipo, correo, rutas de OneDrive), y tampoco en las descripciones de los PR, los comentarios ni las Releases. El correo de JP sigue en los metadatos de sus commits y etiquetas, como decidió el 2026-12-09.
+  - Repo público y comprobado sin sesión (repo, Release y API). *Private vulnerability reporting* activado (la API devuelve `"enabled": true`), que es lo que enlaza SECURITY.md. El escaneo de secretos y la protección de push venían desactivados; activados el mismo día con el OK de JP (la API los da como `enabled`, sin alertas abiertas).
 
 ## Pendiente
 
@@ -161,8 +167,8 @@ dotnet run -c Release
 9. **Sugerencias de perfil: hechas en código (2026-12-08), falta probarlas en el portátil** (ver Hecho). Comprobar: con EA FC abierto en Equilibrado sale la sugerencia de Rendimiento; 5 min en reposo en Rendimiento sugiere Equilibrado; "Ahora no" la esconde; y que no salgan sugerencias absurdas en el uso normal (si salen, ajustar umbrales).
 10. Después de la 1.0 (decidido por JP el 2026-12-08, ver [propuestas/asesor-y-mcp.md](propuestas/asesor-y-mcp.md)): **perfil por app con reglas puestas por JP** (cambio de perfil automático: necesita su OK y una prueba antes de activarlo) y **MCP fase 1** (`coolant-mcp.exe` + named pipe; confirmación y límite dentro de Coolant). Descartados: asesor que aprende, grabadora, A/B, PresentMon y ODR.
 11. **Caja negra (1.1): seguir vigilando** que tras suspender o apagar y volver se vean los huecos rayados y la marca de arranque (aún no visto en el portátil).
-12. **1.2.0: probarla en el portátil** con el plan del PR (RAM y arranque con .NET 10, espera de 3 min con icono, Iniciar con Windows, Manual con la GPU dormida, manual al arrancar, límite de carga, números). Después: merge y etiqueta `v1.2.0`, subida desde el portátil.
-13. Al hacer público el repo (lo hace JP): activar *Private vulnerability reporting* (Settings → Code security), que es lo que enlaza SECURITY.md. Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
+12. **1.2.0: probada (2026-12-09), publicada e instalada en el portátil (2026-12-10).** Hecho.
+13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
 
 ## Decisiones
 
@@ -179,6 +185,7 @@ dotnet run -c Release
 - 2026-12-08: de las dos propuestas (asesor y MCP) solo se harán perfil por app con reglas de JP y MCP fase 1, después de la 1.0. JP aprueba leer RPM cada 10 s con la ventana cerrada si alguna función lo necesita (hoy ninguna).
 - 2026-12-09: el correo de JP en los commits se queda. No se publica con huecos conocidos. Manual y curvas, bloqueados en modelos no probados (lista en `Hardware/ModelSupport.cs`). .NET 10.
 - 2026-12-09: MCP aparcado sin fecha. Caja negra ligera como 1.1: solo lo que Coolant ya lee, sin consultas nuevas al EC, sin top de procesos, vista que solo carga al abrirla; regla dura de JP: +≤3 MB de RAM y arranque sin empeorar, o no entra.
+- 2026-12-10: repo público (JP). Las etiquetas `v*` se suben desde el portátil (desde la nube no se puede) y la Release la crea el workflow, nunca a mano.
 
 ## Preguntas abiertas
 
