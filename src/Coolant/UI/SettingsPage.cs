@@ -29,13 +29,14 @@ internal sealed class SettingsPage
     public bool BatteryHotkeyRegistered { get; set; }
     public bool ProfileSuggestions { get; set; }
     public bool BlackBox { get; set; }
+    public bool TrayHeatIcon { get; set; }
 
     // ── «Acerca de» (lo pone MainForm) ────────────────────────────────────────────
     public long MemoryMb { get; set; }
     public TimeSpan Startup { get; set; }
 
     public event Action? AutostartToggled, AnimationToggled, NitroKeyToggled, SuggestionsToggled, EditRulesRequested,
-        BlackBoxToggled, DataFolderRequested;
+        BlackBoxToggled, TrayHeatToggled, DataFolderRequested;
 
     private readonly Action _invalidate;
     private float _scroll, _content, _view;
@@ -85,6 +86,8 @@ internal sealed class SettingsPage
             Link: "Editar reglas por app…", LinkClick: () => EditRulesRequested?.Invoke()));
         rows.Add(new("Caja negra (historial)", "Anota cada 10 s lo que Coolant ya lee: 48 h en unos 270 KB. Apagarla no borra lo anotado.",
             Kind.Switch, BlackBox, () => BlackBoxToggled?.Invoke()));
+        rows.Add(new("Gota con color de temperatura", "Con la ventana cerrada, el icono de la bandeja pasa a ámbar, naranja o rojo si la CPU o la GPU se calientan, y a «!» si algo falla.",
+            Kind.Switch, TrayHeatIcon, () => TrayHeatToggled?.Invoke()));
         return rows;
     }
 

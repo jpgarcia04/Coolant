@@ -21,6 +21,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly FanCurveController _curves;
     // EC colgado (2026-12-08): se detecta cruzando lo que ya se lee con el uso de CPU de Windows (sin consultas nuevas).
     private readonly EcHangDetector _ecHang = new();
+    /// <summary>Color de la gota de la bandeja según la temperatura; solo se enseña con la ventana cerrada.</summary>
+    private readonly UI.TrayHeat _heat = new();
+    private UI.TrayHeat.Level _trayShown = UI.TrayHeat.Level.Normal;
     private readonly CpuLoad _cpuLoad = new();
     private DateTime _ecNextNotify;
     private static readonly TimeSpan EcRenotify = TimeSpan.FromMinutes(15);
@@ -96,7 +99,7 @@ internal sealed class TrayContext : ApplicationContext
         _form.SuggestionDismissed += DismissSuggestion;
         _form.CurveRequested += OnCurveRequested;
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
-        _form.VisibleChanged += (_, _) => UpdateInterval();
+        _form.VisibleChanged += (_, _) => { UpdateInterval(); UpdateTrayIcon(); };
         _form.ProfileRequested += OnProfileRequested;
         _form.FanRequested += (manual, percent) => OnFanRequested(manual, percent);
         _form.CurveEdited += OnCurveEdited;
@@ -113,6 +116,14 @@ internal sealed class TrayContext : ApplicationContext
         prefs.SuggestionsToggled += ToggleSuggestions;
         prefs.EditRulesRequested += EditRules;
         prefs.BlackBoxToggled += ToggleBlackBox;
+        prefs.TrayHeatIcon = _settings.TrayHeatIcon;
+        prefs.TrayHeatToggled += () =>
+        {
+            _settings.TrayHeatIcon = prefs.TrayHeatIcon = !_settings.TrayHeatIcon;
+            _settings.Save();
+            UpdateTrayIcon();
+            prefs.Invalidate();
+        };
         prefs.DataFolderRequested += OpenDataFolder;
         _form.SettingsOpened += RefreshAutostartItem;
         _blackBox.Failed += msg => FanWatchdog.Log($"historial: no se pudo escribir {_blackBox.FilePath} ({msg}); se reintenta cada 10 min");
@@ -790,6 +801,8 @@ internal sealed class TrayContext : ApplicationContext
                 }
                 UpdateInterval();
                 _tray.Text = "Coolant: en pausa mientras NitroSense está abierto";
+                _heat.Reset(); // sin lecturas: gota normal, no un color viejo
+                UpdateTrayIcon();
                 if (_curves.Active is not null) _form.SetCurveInfo("en pausa (NitroSense abierto)");
                 Notify("NitroSense está abierto: Coolant se aparta (ventiladores en automático) hasta que lo cierres.", ToolTipIcon.Info);
             }
@@ -862,6 +875,8 @@ internal sealed class TrayContext : ApplicationContext
             _readStuck = true;
             FanWatchdog.Log($"coolant: una lectura del firmware lleva {secs:F0} s sin volver");
             _tray.Text = "Coolant: el firmware no responde";
+            _heat.Update(null, null, alert: true);
+            UpdateTrayIcon();
         }
         RecordBlackBox(null, BlackBox.FlagReadError);
     }
@@ -885,6 +900,8 @@ internal sealed class TrayContext : ApplicationContext
         if (result.Snapshot is not { } s)
         {
             _tray.Text = "Coolant: error de lectura";
+            _heat.Update(null, null, alert: true);
+            UpdateTrayIcon();
             // Se apunta el primero con su traza y luego solo el 10.º, el 100.º..., para que un firmware que no responde
             // durante horas no llene el registro.
             int n = ++_readErrors;
@@ -968,6 +985,8 @@ internal sealed class TrayContext : ApplicationContext
         // NotifyIcon.Text admite como máximo 63 caracteres
         string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
+        _heat.Update(s.CpuTemp, s.GpuTemp, alert: _ecHang.Suspected);
+        UpdateTrayIcon(s);
 
         RecordBlackBox(s, request.Full ? BlackBox.FlagFull : (byte)0);
         UpdateSuggestion(s);
@@ -1084,6 +1103,28 @@ internal sealed class TrayContext : ApplicationContext
         using var me = Process.GetCurrentProcess();
         return me.PrivateMemorySize64 / (1024 * 1024);
     }
+
+    /// <summary>
+    /// Pone la gota de la bandeja que toca: la de color con la ventana cerrada (si la opción está activa) y la normal con
+    /// la ventana abierta. Solo llama a Windows si cambia, o sea, al cruzar una franja (unas pocas veces por hora).
+    /// </summary>
+    private void UpdateTrayIcon(SensorSnapshot? s = null)
+    {
+        var want = _settings.TrayHeatIcon && !_form.Visible ? _heat.Current : UI.TrayHeat.Level.Normal;
+        if (want == _trayShown || _exiting) return;
+        _tray.Icon = AppIcon.ForHeat(want);
+        FanWatchdog.Log($"bandeja: gota {HeatName(want)}" + (s is { } r ? $" (CPU {Fmt(r.CpuTemp)} °C, GPU {Fmt(r.GpuTemp)} °C)" : ""));
+        _trayShown = want;
+    }
+
+    private static string HeatName(UI.TrayHeat.Level level) => level switch
+    {
+        UI.TrayHeat.Level.Warm => "templada",
+        UI.TrayHeat.Level.Hot => "caliente",
+        UI.TrayHeat.Level.Critical => "muy caliente",
+        UI.TrayHeat.Level.Alert => "de alerta",
+        _ => "normal",
+    };
 
     private void ShowForm()
     {

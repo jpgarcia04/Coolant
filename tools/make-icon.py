@@ -1,4 +1,5 @@
-"""Genera src/Coolant/Assets/coolant.ico (gota de refrigerante con ventilador).
+"""Genera src/Coolant/Assets/coolant.ico (gota de refrigerante con ventilador) y las gotas de color de la bandeja
+(coolant-warm/hot/critical/alert.ico: la gota cambia de color con la temperatura cuando la ventana está cerrada).
 Uso: python tools/make-icon.py   (requiere Pillow)
 Cada tamaño se dibuja a 8x y se reduce, para que se vea nítido a 16 px."""
 import math
@@ -9,6 +10,16 @@ SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
 TOP = (40, 214, 240)      # cian
 BOTTOM = (8, 112, 214)    # azul
 OUTLINE = (4, 60, 120)
+
+# Gotas de la bandeja (solo tamaños de bandeja: 16 px al 100 % ... 32 px al 200 %, 40/48 por si acaso).
+# Colores de la escala de calor de la interfaz (UI/Theme.cs: ámbar 0xFFB547, brasa 0xFF5A36).
+TRAY_SIZES = [16, 20, 24, 32, 40, 48]
+TRAY = {
+    "warm": ((255, 214, 120), (232, 150, 42), (120, 70, 10), False),      # templada
+    "hot": ((255, 170, 100), (226, 92, 30), (120, 40, 8), False),         # caliente
+    "critical": ((255, 122, 92), (200, 38, 26), (100, 14, 8), False),     # muy caliente
+    "alert": ((255, 122, 92), (200, 38, 26), (100, 14, 8), True),         # EC colgado o error de lectura: con "!"
+}
 
 
 def drop_mask(s, inset=0.0):
@@ -26,7 +37,7 @@ def drop_mask(s, inset=0.0):
     return m
 
 
-def render(size):
+def render(size, top=TOP, bottom=BOTTOM, outline=OUTLINE, mark=False):
     k = 8
     s = size * k
     mask = drop_mask(s)
@@ -34,17 +45,22 @@ def render(size):
     gd = ImageDraw.Draw(grad)
     for y in range(s):
         t = y / (s - 1)
-        gd.line([(0, y), (s, y)], fill=tuple(int(TOP[i] + (BOTTOM[i] - TOP[i]) * t) for i in range(3)))
+        gd.line([(0, y), (s, y)], fill=tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)))
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     # borde oscuro (para que se vea sobre barra de tareas clara)
-    border = Image.new("RGBA", (s, s), OUTLINE + (255,))
+    border = Image.new("RGBA", (s, s), outline + (255,))
     img.paste(border, (0, 0), mask)
     inner = drop_mask(s, inset=max(k, s * 0.05))
     img.paste(grad, (0, 0), inner)
 
     d = ImageDraw.Draw(img)
     cx, cy = s / 2, s * 0.60
-    if size >= 32:
+    if mark:
+        # signo de admiración blanco en el centro de la gota
+        w = s * 0.11
+        d.rounded_rectangle([cx - w / 2, cy - s * 0.24, cx + w / 2, cy + s * 0.06], radius=w / 2, fill=(255, 255, 255, 255))
+        d.ellipse([cx - w * 0.6, cy + s * 0.11, cx + w * 0.6, cy + s * 0.11 + w * 1.2], fill=(255, 255, 255, 255))
+    elif size >= 32:
         # ventilador de 3 aspas en blanco
         R = s * 0.24
         for i in range(3):
@@ -77,6 +93,17 @@ def main():
         x += im.width + 10
     preview.save("/tmp/icon-preview.png")
     print(out)
+    tray_preview = Image.new("RGBA", ((sum(TRAY_SIZES) + 10 * len(TRAY_SIZES)), 60 * len(TRAY)), (240, 240, 240, 255))
+    for row, (name, (top, bottom, outline, mark)) in enumerate(TRAY.items()):
+        path = out.with_name(f"coolant-{name}.ico")
+        timgs = [render(sz, top, bottom, outline, mark) for sz in TRAY_SIZES]
+        timgs[-1].save(path, format="ICO", sizes=[(sz, sz) for sz in TRAY_SIZES], append_images=timgs[:-1])
+        x = 0
+        for im in timgs:
+            tray_preview.paste(im, (x, row * 60), im)
+            x += im.width + 10
+        print(path)
+    tray_preview.save("/tmp/tray-preview.png")
 
 
 if __name__ == "__main__":

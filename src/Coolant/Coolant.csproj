@@ -29,6 +29,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\coolant.ico" LogicalName="Coolant.Assets.coolant.ico" />
+    <!-- Gotas de color de la bandeja (tools/make-icon.py): solo se cargan la primera vez que hacen falta -->
+    <EmbeddedResource Include="Assets\coolant-warm.ico;Assets\coolant-hot.ico;Assets\coolant-critical.ico;Assets\coolant-alert.ico" LogicalName="Coolant.Assets.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
