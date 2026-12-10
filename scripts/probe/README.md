@@ -22,17 +22,19 @@ Ninguno de estos scripts cambia nada del hardware: no llaman a métodos `Set*`, 
    cd C:\ruta\a\coolant\scripts\probe
    Set-ExecutionPolicy -Scope Process Bypass
    ```
-4. Ejecuta en este orden:
+4. Para un informe de compatibilidad bastan estos tres:
    ```powershell
    .\01-sondeo-wmi.ps1
-   .\02-medir-nitrosense.ps1        # con NitroSense cerrado; abre y cierra solo 3 veces
    .\03-leer-sensores.ps1 -Repetir 10
+   .\05-leer-ventiladores.ps1
    ```
-5. Opcional, para el arranque en frío: reinicia, espera a que Windows termine de cargar y corre `.\02-medir-nitrosense.ps1 -Frio -Pasadas 1`.
-6. Opcional: corre `03` otra vez con un juego abierto o bajo carga, para ver que las lecturas se mueven.
+5. Opcional: corre `03` otra vez con un juego abierto o bajo carga, para ver que las lecturas se mueven.
+6. Opcional, para comparar con NitroSense: `.\02-medir-nitrosense.ps1` con NitroSense cerrado (lo abre y lo cierra solo 3 veces). Para el arranque en frío, apaga y enciende, espera a que Windows termine de cargar y corre `.\02-medir-nitrosense.ps1 -Frio -Pasadas 1`.
 
 ## Qué devolver
 
-Toda la carpeta `Escritorio\coolant-probe` (los `.txt`, `.json` y `.csv`). Si algún script da error en rojo, pega también el error.
+Abre un [informe de compatibilidad](https://github.com/jpgarcia04/coolant/issues/new?template=compatibilidad.yml) y adjunta la carpeta `Escritorio\coolant-probe` comprimida en un .zip (los `.txt`, `.json` y `.csv`). Si algún script da error en rojo, pega también el error.
+
+Los scripts quitan de sus `.txt` el encabezado que pone PowerShell, que lleva tu nombre de usuario y el del equipo. Aun así, échales un vistazo antes de adjuntarlos: el informe es público.
 
 Nota: el script 03 imprime el estado del límite de batería tal cual, sin interpretar más de lo que se sabe. Si algún `Get*` da error, no pasa nada: es información útil.

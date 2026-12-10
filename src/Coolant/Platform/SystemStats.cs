@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Coolant.Platform;
@@ -194,7 +193,7 @@ internal sealed class TaskManagerCounters : IDisposable
             }
             finally { Marshal.Release(factory); }
         }
-        catch (Exception ex) { Debug.WriteLine(ex); }
+        catch (Exception ex) { Coolant.Hardware.FanWatchdog.LogError("sistema: no se pudo identificar la GPU NVIDIA con DXGI", ex); }
         return null;
     }
 

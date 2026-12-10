@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -12,13 +12,17 @@
     <AssemblyName>Coolant</AssemblyName>
     <RootNamespace>Coolant</RootNamespace>
     <!-- Versión de la app y del instalador (installer/coolant.iss la lee del .exe publicado) -->
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>Coolant</Product>
     <Description>Alternativa ligera a NitroSense para portátiles Acer Nitro</Description>
     <!-- Arranque más rápido: compila en nativo los métodos usados al iniciar -->
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Sin recolección en segundo plano: el montón de Coolant es de pocos MB, así que una recolección completa bloqueante
+         dura muy poco, y se ahorra el hilo y las estructuras de la recolección concurrente. Con .NET 10 la RAM privada
+         subió de ~36 a ~43 MB (medido en el ANV15-51, 2026-12-09); esto es lo primero que se prueba para bajarla. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <!-- Platform/SystemStats.cs llama a DXGI con punteros a función para saber cuál es la GPU NVIDIA -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -33,7 +37,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="System.Management" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

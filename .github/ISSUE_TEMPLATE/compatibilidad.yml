@@ -1,0 +1,78 @@
+name: Informe de compatibilidad / Compatibility report
+description: Cuenta qué tal va Coolant en tu modelo de Acer / Tell us how Coolant works on your Acer model
+title: "[Compatibilidad] "
+labels: ["compatibilidad"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por probar Coolant en otro modelo: con estos datos se puede añadir a la lista de compatibles.
+        Antes, corre los scripts de **solo lectura** de [`scripts/probe`](https://github.com/jpgarcia04/coolant/tree/main/scripts/probe) (`01`, `03` y `05`). No cambian nada del hardware.
+
+        Thanks for testing Coolant on another model: this is what's needed to add it to the compatible list.
+        First run the **read-only** scripts in [`scripts/probe`](https://github.com/jpgarcia04/coolant/tree/main/scripts/probe) (`01`, `03` and `05`). They don't change anything on the hardware.
+  - type: input
+    id: modelo
+    attributes:
+      label: Modelo exacto / Exact model
+      description: "Información del sistema (msinfo32) → Modelo del sistema. / System Information (msinfo32) → System Model."
+      placeholder: "Nitro ANV15-51"
+    validations:
+      required: true
+  - type: input
+    id: bios
+    attributes:
+      label: Versión de BIOS / BIOS version
+      description: "msinfo32 → Versión y fecha del BIOS. / msinfo32 → BIOS Version/Date."
+      placeholder: "V1.26"
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: CPU y GPU / CPU and GPU
+      placeholder: "i5-13420H, RTX 4050"
+  - type: input
+    id: windows
+    attributes:
+      label: Windows
+      placeholder: "Windows 11 24H2"
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Coolant (si lo has probado) / Coolant version (if you tried it)
+      description: "Abajo en el menú del icono de la bandeja, o en Configuración > Aplicaciones. / At the bottom of the tray icon menu, or in Settings > Apps."
+      placeholder: "1.2.0"
+  - type: checkboxes
+    id: funciona
+    attributes:
+      label: Qué funciona en Coolant / What works in Coolant
+      description: Marca solo lo que hayas comprobado. / Tick only what you checked.
+      options:
+        - label: Temperaturas de CPU y GPU / CPU and GPU temperatures
+        - label: RPM de los ventiladores / Fan RPM
+        - label: Cambiar de perfil / Switching profiles
+        - label: Límite de carga 80 % / 80 % charge limit
+        - label: Tecla NitroSense / NitroSense key
+        - label: Ventiladores en Manual o con curva (solo si los activaste tú) / Fans in Manual or Curve mode (only if you enabled them)
+  - type: textarea
+    id: scripts
+    attributes:
+      label: Resultados de los scripts / Script results
+      description: |
+        Comprime la carpeta `Escritorio\coolant-probe` en un .zip y arrástralo aquí, o pega el contenido de los `.txt`. Si algún script dio error en rojo, pégalo también.
+        Zip the `Desktop\coolant-probe` folder and drag it here, or paste the content of the `.txt` files. If a script showed a red error, paste it too.
+    validations:
+      required: true
+  - type: textarea
+    id: notas
+    attributes:
+      label: Algo raro / Anything odd
+      description: Lecturas imposibles, errores, perfiles que faltan... / Impossible readings, errors, missing profiles...
+  - type: checkboxes
+    id: privacidad
+    attributes:
+      label: Antes de enviar / Before submitting
+      options:
+        - label: He revisado que los archivos no llevan datos personales (nombre de usuario o del equipo). / I checked the files contain no personal data (user or computer name).
+          required: true

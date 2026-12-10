@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Coolant.Hardware;
 using System.Security;
 using System.Security.Principal;
 using System.Text;
@@ -20,16 +21,30 @@ internal static class Autostart
 
     public static string ExePath => Environment.ProcessPath ?? Application.ExecutablePath;
 
-    /// <summary>Si el .exe está en una carpeta que el usuario puede modificar sin ser admin.</summary>
+    /// <summary>Si el .exe está en una carpeta que el usuario puede modificar sin ser admin (fuera de Program Files).</summary>
     public static bool ExeInUserWritableFolder
     {
         get
         {
-            string dir = Path.GetDirectoryName(ExePath) ?? "";
-            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            return !dir.StartsWith(pf, StringComparison.OrdinalIgnoreCase);
+            string dir = Path.GetFullPath(Path.GetDirectoryName(ExePath) ?? "");
+            return !IsInside(dir, Environment.SpecialFolder.ProgramFiles) && !IsInside(dir, Environment.SpecialFolder.ProgramFilesX86);
         }
     }
+
+    /// <summary>
+    /// Si <paramref name="dir"/> es esa carpeta o está dentro. Con separador: "C:\Program Files Malo" no está dentro de
+    /// "C:\Program Files" (y cualquier usuario puede crear carpetas en la raíz de C:).
+    /// </summary>
+    internal static bool IsInside(string dir, string root)
+    {
+        if (root.Length == 0) return false;
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        dir = Path.TrimEndingDirectorySeparator(dir);
+        return dir.Equals(root, StringComparison.OrdinalIgnoreCase)
+            || dir.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsInside(string dir, Environment.SpecialFolder folder) => IsInside(dir, Environment.GetFolderPath(folder));
 
     public static State GetState()
     {
@@ -43,24 +58,51 @@ internal static class Autostart
     /// <summary>Crea (o reemplaza) la tarea apuntando al .exe actual. Devuelve null si va bien, o el error.</summary>
     public static string? Enable()
     {
-        string xmlPath = Path.Combine(Path.GetTempPath(), $"coolant-task-{Environment.ProcessId}.xml");
+        byte[] xml;
+        try { xml = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(BuildXml())]; } // schtasks espera UTF-16
+        catch (InvalidOperationException ex) { return ex.Message; }
+
+        // La tarea se ejecuta como administrador, así que su XML no puede quedar a merced de otros programas del
+        // usuario mientras schtasks lo lee. Instalado en Program Files, va junto al .exe, donde solo escriben los
+        // administradores. Si no (una copia publicada a mano, y entonces ya se avisó de que la tarea no es segura ahí), va
+        // a %TEMP%, que es del usuario. En los dos casos: nombre imposible de adivinar, creado de cero, comprobado antes
+        // de usarlo y abierto mientras schtasks lo lee, sin dejar que nadie lo escriba, lo borre o lo renombre.
+        string dir = ExeInUserWritableFolder ? Path.GetTempPath() : Path.GetDirectoryName(Path.GetFullPath(ExePath))!;
+        string xmlPath = Path.Combine(dir, $"coolant-task-{Guid.NewGuid():N}.xml");
         try
         {
-            File.WriteAllText(xmlPath, BuildXml(), Encoding.Unicode); // schtasks espera UTF-16
+            using (var w = new FileStream(xmlPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                w.Write(xml);
+            using var held = new FileStream(xmlPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var check = new byte[xml.Length + 1];
+            int read = held.ReadAtLeast(check, check.Length, throwOnEndOfStream: false);
+            if (read != xml.Length || !check.AsSpan(0, read).SequenceEqual(xml))
+            {
+                FanWatchdog.Log("inicio con Windows: el XML temporal cambió antes de usarlo; no se crea la tarea");
+                return "El archivo temporal de la tarea cambió antes de usarlo. No se ha creado la tarea.";
+            }
             var (code, output) = Run($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
-            return code == 0 ? null : output.Trim();
+            return code == 0 ? null : ErrorText(output);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            FanWatchdog.LogError("inicio con Windows: no se pudo preparar la tarea", ex);
+            return ex.Message;
         }
         finally
         {
-            try { File.Delete(xmlPath); } catch (IOException) { }
+            try { File.Delete(xmlPath); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
     public static string? Disable()
     {
         var (code, output) = Run($"/Delete /TN \"{TaskName}\" /F");
-        return code == 0 ? null : output.Trim();
+        return code == 0 ? null : ErrorText(output);
     }
+
+    private static string ErrorText(string output) =>
+        output.Trim() is { Length: > 0 } text ? text : $"schtasks no respondió o no se pudo ejecutar (detalles en {FanWatchdog.LogPath}).";
 
     private static string BuildXml()
     {
@@ -123,11 +165,15 @@ internal static class Autostart
             """;
     }
 
+    /// <summary>schtasks responde en décimas de segundo; si no ha terminado en este tiempo, algo va mal en Windows.</summary>
+    private const int SchtasksTimeoutMs = 15_000;
+
+    /// <summary>Ejecuta schtasks. Si no se puede lanzar o no termina a tiempo, devuelve código -1 y salida vacía.</summary>
     private static (int Code, string Output) Run(string args)
     {
         try
         {
-            var psi = new ProcessStartInfo("schtasks.exe", args)
+            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), args)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -135,14 +181,20 @@ internal static class Autostart
                 RedirectStandardError = true,
             };
             using var p = Process.Start(psi)!;
+            var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
-            string stdout = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            return (p.ExitCode, stdout + stderr.Result);
+            if (!p.WaitForExit(SchtasksTimeoutMs))
+            {
+                try { p.Kill(); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                FanWatchdog.Log($"inicio con Windows: schtasks no terminó en {SchtasksTimeoutMs / 1000} s ({args.Split(' ')[0]})");
+                return (-1, "");
+            }
+            p.WaitForExit(); // termina de leer las salidas
+            return (p.ExitCode, stdout.Result + stderr.Result);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Debug.WriteLine(ex);
+            FanWatchdog.LogError("inicio con Windows: no se pudo ejecutar schtasks", ex);
             return (-1, "");
         }
     }

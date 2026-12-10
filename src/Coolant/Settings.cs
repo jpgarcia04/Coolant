@@ -13,7 +13,7 @@ internal sealed class Settings
     /// <summary>Sugerencias de perfil en el módulo Perfil (nunca cambian el perfil solas).</summary>
     public bool ProfileSuggestions { get; set; } = true;
     /// <summary>
-    /// Último modo de ventiladores elegido por JP: "Auto", "Manual" o "Curve". Solo para enseñarlo en la ventana: no se
+    /// Último modo de ventiladores elegido por el usuario: "Auto", "Manual" o "Curve". Solo para enseñarlo en la ventana: no se
     /// vuelve a poner solo al arrancar (retirado el 2026-12-08 tras el segundo cuelgue del EC).
     /// </summary>
     public string FanMode { get; set; } = "Auto";
@@ -21,6 +21,11 @@ internal sealed class Settings
     public string? FanCurve { get; set; }
     /// <summary>Caja negra: anotar cada 10 s lo que ya se lee (historial.bin, 48 h, ~270 KB).</summary>
     public bool BlackBox { get; set; } = true;
+    /// <summary>
+    /// En un modelo en el que no se ha probado el control manual (ver Hardware/ModelSupport.cs), el usuario aceptó usar
+    /// el modo Manual y las curvas igualmente.
+    /// </summary>
+    public bool UntestedModelFanControl { get; set; }
 
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "settings.json");
@@ -46,7 +51,7 @@ internal sealed class Settings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+            Platform.AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }

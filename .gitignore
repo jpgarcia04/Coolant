@@ -4,3 +4,5 @@ obj/
 *.user
 publish/
 installer/Output/
+.idea/
+*.DotSettings.user

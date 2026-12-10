@@ -73,13 +73,18 @@ internal sealed class MainForm : Form
     public event Action<string>? CurveRequested; // nombre de la curva
     public event Action<CurveSet>? CurveEdited; // curva personalizada, al soltar un punto del editor
     public event Action<bool>? BatteryLimitRequested; // true = límite 80 %
-    public event Action? SuggestionApplied;   // sugerencia de perfil: aplicar (lo decide JP)
+    public event Action? SuggestionApplied;   // sugerencia de perfil: aplicar (lo decide el usuario)
     public event Action? SuggestionDismissed; // sugerencia de perfil: esconder un rato
     public event Action? HistoryExportRequested; // Historial: exportar a CSV
 
+    // Hidden: propiedades de código, no del diseñador de WinForms (que esta ventana dibujada a mano no usa). Desde .NET 9
+    // el analizador WFO1000 exige decirlo.
+
     /// <summary>De dónde lee la pestaña Historial (la caja negra de TrayContext). Sin ella, la pestaña no aparece.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public HistoryPage.BlackBoxReader? HistorySource { get; set; }
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AllowClose { get; set; }
 
     private int ReadHistory(ref Coolant.History.BlackBoxRecord[]? buffer) => HistorySource?.Invoke(ref buffer) ?? 0;
@@ -451,7 +456,7 @@ internal sealed class MainForm : Form
         g.DrawString(_selfText, fs, db, 20, r.Bottom - 32);
     }
 
-    private static string Rpm(int? v) => v is int x ? x.ToString("N0") : "–";
+    private static string Rpm(int? v) => v is int x ? Num.Int(x) : "–";
 
     private string FanModeText => _fanMode switch
     {
@@ -498,7 +503,7 @@ internal sealed class MainForm : Form
                         var target = p.Profile;
                         return (p.Name, _profile == p.Profile, (Action)(() => ProfileRequested?.Invoke(target)));
                     }));
-                    // Sugerencia discreta (JP la quiere "medio escondida"): una línea apagada con dos enlaces pequeños.
+                    // Sugerencia discreta ("medio escondida", a propósito): una línea apagada con dos enlaces pequeños.
                     if (_suggestion is { } sug)
                     {
                         using var fs2 = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
@@ -663,7 +668,7 @@ internal sealed class MainForm : Form
         Card(g, manual, "Velocidad manual", ft);
         bool manualOn = _fanMode == FanUiMode.Manual;
         g.DrawString($"{_manualPercent} %", fbig, manualOn ? tb : mb, manual.X + 20, manual.Y + 56);
-        g.DrawString(FitText(g, $"≈ CPU {421 + 74.7 * _manualPercent:N0} rpm · GPU {617 + 65.6 * _manualPercent:N0} rpm", fs, manual.Width - 40),
+        g.DrawString(FitText(g, $"≈ CPU {Num.Int(421 + 74.7 * _manualPercent)} rpm · GPU {Num.Int(617 + 65.6 * _manualPercent)} rpm", fs, manual.Width - 40),
             fs, mb, manual.X + 20, manual.Y + 92);
         float x0 = manual.X + 30, x1 = manual.Right - 30, sy = manual.Y + 150;
         using (var track = new Pen(Gfx.Track, 8) { StartCap = LineCap.Round, EndCap = LineCap.Round })

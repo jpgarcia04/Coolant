@@ -41,7 +41,7 @@ public sealed record CurveSet(string Name, FanCurve Cpu, FanCurve Gpu);
 
 /// <summary>
 /// Curvas guardadas en %LOCALAPPDATA%\Coolant\curvas.json. Si no existe, se crea con los preajustes,
-/// para que JP pueda editarlas con cualquier editor de texto. Si el archivo está mal, se usan los preajustes.
+/// para poder editarlas con cualquier editor de texto. Si el archivo está mal, se usan los preajustes.
 /// </summary>
 public static class CurveStore
 {
@@ -49,7 +49,7 @@ public static class CurveStore
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Coolant", "curvas.json");
 
     // Preajustes v2: estimados con datos públicos del i5-13420H, la RTX 4050 Laptop y reviews del
-    // ANV15-51, más tres medidas en el portátil de JP. Justificación en docs/curvas.md; la v3 saldrá
+    // ANV15-51, más tres medidas en un ANV15-51. Justificación en docs/curvas.md; la v3 saldrá
     // de medir (scripts 12 y 13). Tramo plano al 30 % abajo para no reaccionar a los picos de la CPU,
     // y todas llegan al 100 % antes de los límites de FanGuard (CPU 90 °C, GPU 85 °C).
     public static IReadOnlyList<CurveSet> Presets { get; } =
@@ -110,7 +110,7 @@ public static class CurveStore
             sb.Append(i < list.Count - 1 ? "  },\n" : "  }\n");
         }
         sb.Append("}\n");
-        File.WriteAllText(FilePath, sb.ToString());
+        Platform.AtomicFile.WriteAllText(FilePath, sb.ToString());
 
         static string Points(FanCurve c) => "[" + string.Join(", ", c.Points.Select(p => $"[{p.Temp}, {p.Percent}]")) + "]";
     }

@@ -51,6 +51,9 @@ internal sealed class TrayContext : ApplicationContext
     private int _readSeq, _appliedSeq;  // una lectura más vieja que la última aplicada se descarta
     private bool _readAgain, _readStuck;
     private long _readStartedAt;
+    private int _readErrors;            // lecturas fallidas seguidas
+    private const int ReadErrorsToAuto = 3; // con los ventiladores en manual o con curva, tras 3 errores seguidos: automático
+    private bool _blindAutoDone;            // ya se volvió a automático (y se avisó) en esta racha de errores
     private volatile bool _exiting;
     private readonly PowerWatcher _power; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
@@ -61,7 +64,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BlackBox _blackBox = new(BlackBox.DefaultPath);
     private readonly ToolStripMenuItem _blackBoxItem = new() { Text = "Caja negra (historial)" };
 
-    // Sugerencias de perfil (reglas por app de JP, carga baja, batería): Coolant nunca cambia el perfil solo.
+    // Sugerencias de perfil (reglas por app del usuario, carga baja, batería): Coolant nunca cambia el perfil solo.
     private readonly ProfileAdvisor _advisor = new(Environment.ProcessorCount);
     private readonly byte _supportedProfiles;
     private readonly ToolStripMenuItem _suggestItem = new() { Text = "Sugerencias de perfil" };
@@ -108,7 +111,7 @@ internal sealed class TrayContext : ApplicationContext
         // Windows llega una u otra).
         Microsoft.Win32.SystemEvents.SessionEnding += OnSessionEnding;
         AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
-        // Lo último que eligió JP se ve en la ventana. No se vuelve a poner solo: al arrancar los ventiladores quedan en
+        // Lo último que eligió el usuario se ve en la ventana. No se vuelve a poner solo: al arrancar los ventiladores quedan en
         // automático (2026-12-08: retirado tras el segundo cuelgue del EC, que pasó justo al arrancar).
         _form.SetManualPercent(_settings.FanPercent);
         if (_settings.FanCurve is string savedCurve) _form.SetCurveName(savedCurve);
@@ -159,7 +162,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_nitroKeyItem);
         _autostartItem.Click += (_, _) => ToggleAutostart();
         menu.Items.Add(_autostartItem);
-        menu.Opening += (_, _) => _autostartItem.Checked = Autostart.GetState() == Autostart.State.On;
+        // schtasks tarda unas décimas: se consulta fuera del hilo de la interfaz y la casilla se actualiza al llegar.
+        menu.Opening += (_, _) => RefreshAutostartItem();
         _splashItem.Checked = _settings.StartupAnimation;
         _splashItem.Click += (_, _) =>
         {
@@ -177,6 +181,7 @@ internal sealed class TrayContext : ApplicationContext
         };
         menu.Items.Add(_blackBoxItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem($"Coolant {Program.Version}") { Enabled = false }); // para los informes de fallos
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
         _tray = new NotifyIcon
@@ -189,9 +194,26 @@ internal sealed class TrayContext : ApplicationContext
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleForm(); };
         ReloadRules(notify: _settings.ProfileSuggestions);
 
-        // Si al arrancar los ventiladores están en manual (p. ej., tras un cierre forzado), lo mostramos tal cual.
+        FanWatchdog.Log($"coolant {Program.Version}: modelo {ModelSupport.ModelName ?? "desconocido"}" +
+                        (ModelSupport.FanControlTested ? "" : " (control manual sin probar en este modelo)"));
+        // Si al arrancar los ventiladores están en manual (tras un cierre forzado en el que el vigilante no llegó a actuar,
+        // o porque los dejó así otro programa), nadie los vigila: FanGuard solo vigila lo que pone esta sesión. Antes se
+        // enseñaba "Manual" y la pantalla decía "Vigilando" sin que nada vigilara. Ahora vuelven a automático, que es lo
+        // que haría el vigilante; y si el firmware no deja, al menos quedan vigilados.
         var modes = wmi.GetFanModes();
-        _form.SetFanManualUi(modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual);
+        if (modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual)
+        {
+            if (_fans.RestoreAuto())
+                FanWatchdog.Log("coolant: al arrancar los ventiladores estaban en manual sin vigilar; vueltos a automático");
+            else
+            {
+                _fans.AdoptManual();
+                FanWatchdog.Log("coolant: al arrancar los ventiladores estaban en manual y no se pudo volver a automático; quedan vigilados");
+                Notify("Los ventiladores estaban en manual y no he podido devolverlos a automático. Quedan vigilados " +
+                       "(vuelven solos a automático si se calienta): prueba el botón Automático.", ToolTipIcon.Warning);
+            }
+        }
+        _form.SetFanManualUi(_fans.ManualActive);
 
         ShowBatteryLimit(limit);
         if (showWindow) ShowForm(); else { Refresh(sync: true); UpdateInterval(); }
@@ -355,7 +377,7 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>
-    /// Sugerencia de perfil tras cada lectura. Solo se muestra en la ventana (módulo Perfil), sin avisos: JP la quiere
+    /// Sugerencia de perfil tras cada lectura. Solo se muestra en la ventana (módulo Perfil), sin avisos: tiene que ser
     /// discreta. El perfil actual solo se conoce con la ventana abierta (con ella cerrada no se lee), así que cerrada
     /// solo se van acumulando las medidas.
     /// </summary>
@@ -380,7 +402,7 @@ internal sealed class TrayContext : ApplicationContext
     private void ApplySuggestion()
     {
         if (_suggestion is not { } s) return;
-        FanWatchdog.Log($"coolant: sugerencia aplicada por JP: {s.Profile} ({s.Reason})");
+        FanWatchdog.Log($"coolant: sugerencia aplicada desde la ventana: {s.Profile} ({s.Reason})");
         OnProfileRequested(s.Profile); // la misma escritura que los botones; cuenta como cambio manual
     }
 
@@ -425,7 +447,8 @@ internal sealed class TrayContext : ApplicationContext
             Notify($"No se pudo crear perfiles-por-app.json: {err}", ToolTipIcon.Warning);
             return;
         }
-        try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{AppRuleStore.FilePath}\"") { UseShellExecute = false })?.Dispose(); }
+        // Ruta completa: con solo el nombre, Windows buscaría primero junto a Coolant.exe (y Coolant corre como admin).
+        try { Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe"), $"\"{AppRuleStore.FilePath}\"") { UseShellExecute = false })?.Dispose(); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
         {
             Notify($"No se pudo abrir el Bloc de notas. El archivo está en {AppRuleStore.FilePath}", ToolTipIcon.Warning);
@@ -473,7 +496,7 @@ internal sealed class TrayContext : ApplicationContext
         _nitroKey.Uninstall();
         _nitroKeyItem.Checked = false;
         Notify("No llegó ninguna tecla especial. Puede que en tu portátil la tecla funcione de otra forma: " +
-               "corre el script 11 y pásame el resultado.", ToolTipIcon.Warning);
+               "si quieres que Coolant la reconozca, abre un informe de compatibilidad en GitHub.", ToolTipIcon.Warning);
     }
 
     private void ToggleAutostart()
@@ -494,8 +517,8 @@ internal sealed class TrayContext : ApplicationContext
             var answer = MessageBox.Show(
                 $"Coolant se está ejecutando desde:\n{Autostart.ExePath}\n\n" +
                 "Esa carpeta no está protegida: cualquier programa podría reemplazar el .exe y arrancar " +
-                "como administrador sin aviso de UAC al iniciar sesión. Lo recomendable es publicar Coolant " +
-                "en C:\\Program Files\\Coolant y activar esto desde ahí (ver docs/estado.md).\n\n" +
+                "como administrador sin aviso de UAC al iniciar sesión. Lo recomendable es instalar Coolant con " +
+                "su instalador (queda en C:\\Program Files\\Coolant) y activar esto desde ahí.\n\n" +
                 "¿Activar el inicio con Windows de todos modos?",
                 "Coolant", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
@@ -508,22 +531,43 @@ internal sealed class TrayContext : ApplicationContext
 
     /// <summary>
     /// Si la tarea existe pero apunta a otro .exe (por ejemplo, porque se movió la carpeta), no la
-    /// tocamos en silencio: solo avisamos, porque podría ser otra copia de Coolant que JP quiere usar.
+    /// tocamos en silencio: solo avisamos, porque podría ser otra copia de Coolant que el usuario quiere usar.
     /// </summary>
     private async void WarnIfAutostartPointsElsewhere()
     {
-        // schtasks tarda unas décimas: fuera del hilo de la interfaz para no retrasar el arranque.
-        var state = await Task.Run(() => Autostart.GetState());
-        if (state == Autostart.State.OtherPath)
-            Notify("La tarea de inicio con Windows apunta a otra copia de Coolant. " +
-                "Desactiva y vuelve a activar \"Iniciar con Windows\" para usar esta.", ToolTipIcon.Info);
+        try
+        {
+            // schtasks tarda unas décimas: fuera del hilo de la interfaz para no retrasar el arranque.
+            var state = await Task.Run(Autostart.GetState);
+            _autostartItem.Checked = state == Autostart.State.On;
+            if (state == Autostart.State.OtherPath)
+                Notify("La tarea de inicio con Windows apunta a otra copia de Coolant. " +
+                    "Desactiva y vuelve a activar \"Iniciar con Windows\" para usar esta.", ToolTipIcon.Info);
+        }
+        catch (Exception ex) { FanWatchdog.LogError("coolant: no se pudo consultar la tarea de inicio", ex); }
+    }
+
+    private async void RefreshAutostartItem()
+    {
+        try
+        {
+            var state = await Task.Run(Autostart.GetState);
+            if (!_exiting) _autostartItem.Checked = state == Autostart.State.On;
+        }
+        catch (Exception ex) { FanWatchdog.LogError("coolant: no se pudo consultar la tarea de inicio", ex); }
+    }
+
+    private static bool IsPowerOfTen(int n)
+    {
+        while (n >= 10 && n % 10 == 0) n /= 10;
+        return n == 1;
     }
 
     private void OnProfileRequested(PerformanceProfile profile)
     {
         bool ok;
         try { ok = _wmi.SetProfile(profile); }
-        catch (Exception ex) { Debug.WriteLine(ex); ok = false; }
+        catch (Exception ex) { FanWatchdog.LogError($"coolant: no se pudo poner el perfil {profile}", ex); ok = false; }
         if (!ok) Notify($"El firmware rechazó el perfil {ProfileName(profile)}.", ToolTipIcon.Warning);
         else
         {
@@ -536,11 +580,16 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnFanRequested(bool manual, int percent)
     {
+        if (manual && !ConfirmFanControlOnUntestedModel())
+        {
+            _form.SetFanModeUi(_curves.Active is not null ? FanUiMode.Curve : _fans.ManualActive ? FanUiMode.Manual : FanUiMode.Auto);
+            return;
+        }
         _curves.Stop();
         _yieldingToNitroSense = false;
         bool ok;
         try { ok = manual ? (_fans.ManualActive ? _fans.SetSpeed(percent) : _fans.SetManual(percent)) : _fans.RestoreAuto(); }
-        catch (Exception ex) { Debug.WriteLine(ex); _fans.RestoreAuto(); ok = false; }
+        catch (Exception ex) { FanWatchdog.LogError("coolant: no se pudo aplicar el modo de ventiladores", ex); _fans.RestoreAuto(); ok = false; }
         if (!ok) Notify("No se pudo aplicar el modo de ventiladores. Quedan en automático.", ToolTipIcon.Warning);
         else RememberFanMode(manual ? "Manual" : "Auto", manual ? percent : null, null);
         _form.SetFanManualUi(_fans.ManualActive);
@@ -550,13 +599,18 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnCurveRequested(string name)
     {
+        if (!ConfirmFanControlOnUntestedModel())
+        {
+            _form.SetFanModeUi(_curves.Active is not null ? FanUiMode.Curve : _fans.ManualActive ? FanUiMode.Manual : FanUiMode.Auto);
+            return;
+        }
         _curveAutoNotified = false;
         var set = _curveSets.FirstOrDefault(c => c.Name == name);
         bool ok = false;
         if (set is not null)
         {
             try { ok = _curves.Start(set, _wmi.ReadAll()); }
-            catch (Exception ex) { Debug.WriteLine(ex); }
+            catch (Exception ex) { FanWatchdog.LogError($"coolant: no se pudo aplicar la curva {name}", ex); }
         }
         if (!ok)
         {
@@ -568,6 +622,50 @@ internal sealed class TrayContext : ApplicationContext
         _form.SetFanModeUi(ok ? FanUiMode.Curve : FanUiMode.Auto);
         UpdateInterval();
         Refresh();
+    }
+
+    /// <summary>
+    /// Sin lecturas no se puede vigilar la temperatura: con los ventiladores en manual o con curva, tras
+    /// <see cref="ReadErrorsToAuto"/> errores seguidos, automático. La curva queda en pausa y vuelve sola cuando haya
+    /// lecturas y haga fresco, como tras un aviso de temperatura.
+    /// </summary>
+    private void ReturnToAutoWithoutReadings(bool firstTime)
+    {
+        bool curve = _curves.Active is not null;
+        if (curve) _curves.Pause();
+        bool ok = _fans.RestoreAuto();
+        if (!curve) _form.SetFanManualUi(_fans.ManualActive);
+        UpdateInterval();
+        if (!firstTime) return;
+        _blindAutoDone = true;
+        FanWatchdog.Log($"coolant: {ReadErrorsToAuto} lecturas fallidas seguidas con los ventiladores en manual: vuelta a automático " +
+                        (ok ? "hecha" : "FALLIDA (se reintenta; queda también el vigilante)"));
+        Notify("Coolant no puede leer las temperaturas: ventiladores en automático por seguridad." +
+               (curve ? " La curva vuelve sola cuando se pueda leer y haga fresco." : ""), ToolTipIcon.Warning);
+    }
+
+    /// <summary>
+    /// En un modelo no probado, Manual y las curvas están bloqueados hasta que el usuario los activa sabiendo lo que hace
+    /// (se pregunta la primera vez y se recuerda en settings.json). Devuelve false si no los activa.
+    /// </summary>
+    private bool ConfirmFanControlOnUntestedModel()
+    {
+        if (ModelSupport.FanControlTested || _settings.UntestedModelFanControl) return true;
+        var answer = MessageBox.Show(
+            "El control manual de ventiladores solo se ha probado a fondo en el Acer Nitro V15 ANV15-51, y este portátil es " +
+            $"{ModelSupport.ModelName ?? "otro modelo"}.\n\n" +
+            "Los sensores, los perfiles y el límite de carga se adaptan a lo que anuncia el firmware, pero el modo Manual y " +
+            "las curvas usan los identificadores de ventilador del ANV15-51. En otros modelos pueden ser otros, y no se sabe " +
+            "qué haría el firmware.\n\n" +
+            $"Si lo activas, siguen valiendo las protecciones: vuelta a automático a {FanGuard.MaxCpuTempManual} °C de CPU o " +
+            $"{FanGuard.MaxGpuTempManual} °C de GPU, al salir y si Coolant se cuelga. Si algo va raro, pulsa Automático o cierra Coolant.\n\n" +
+            "¿Activar el modo Manual y las curvas en este portátil?",
+            "Coolant: modelo no probado", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+        if (answer != DialogResult.Yes) return false;
+        _settings.UntestedModelFanControl = true;
+        _settings.Save();
+        FanWatchdog.Log($"coolant: el usuario activa el control manual en un modelo no probado ({ModelSupport.ModelName ?? "desconocido"})");
+        return true;
     }
 
     /// <summary>Guarda en settings.json el último modo elegido (solo si cambió algo, para no escribir el disco cada vez).</summary>
@@ -582,7 +680,7 @@ internal sealed class TrayContext : ApplicationContext
 
     /// <summary>
     /// Curva personalizada del editor: se guarda en curvas.json (salvo que el archivo tenga errores: entonces no se
-    /// sobrescribe lo que JP escribió a mano) y, si los ventiladores van con esa curva, se aplica ya.
+    /// sobrescribe lo que el usuario escribió a mano) y, si los ventiladores van con esa curva, se aplica ya.
     /// </summary>
     private void OnCurveEdited(CurveSet set)
     {
@@ -608,7 +706,7 @@ internal sealed class TrayContext : ApplicationContext
     private bool? ReadBatteryLimit()
     {
         try { return _battery?.GetLimit80(); }
-        catch (Exception ex) { Debug.WriteLine(ex); return null; }
+        catch (Exception ex) { FanWatchdog.LogError("coolant: no se pudo leer el límite de carga", ex); return null; }
     }
 
     private void ShowBatteryLimit(bool? limit80)
@@ -621,7 +719,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         bool ok;
         try { ok = _battery?.SetLimit80(limit80) ?? false; }
-        catch (Exception ex) { Debug.WriteLine(ex); ok = false; }
+        catch (Exception ex) { FanWatchdog.LogError("coolant: no se pudo cambiar el límite de carga", ex); ok = false; }
         if (!ok) Notify("No se pudo cambiar el límite de carga.", ToolTipIcon.Warning);
         else Notify(limit80 ? "Carga limitada al 80 %." : "Cargando hasta el 100 %.", ToolTipIcon.Info);
         ShowBatteryLimit(ReadBatteryLimit());
@@ -756,13 +854,27 @@ internal sealed class TrayContext : ApplicationContext
             _readStuck = false;
             FanWatchdog.Log($"coolant: el firmware vuelve a responder (la lectura tardó {Stopwatch.GetElapsedTime(_readStartedAt).TotalSeconds:F0} s)");
         }
-        _heartbeat.Set();
         if (result.Snapshot is not { } s)
         {
             _tray.Text = "Coolant: error de lectura";
-            Debug.WriteLine(result.Error);
+            // Se apunta el primero con su traza y luego solo el 10.º, el 100.º..., para que un firmware que no responde
+            // durante horas no llene el registro.
+            int n = ++_readErrors;
+            if (n == 1) FanWatchdog.LogError("coolant: error de lectura", result.Error ?? new InvalidOperationException("sin datos"));
+            else if (IsPowerOfTen(n)) FanWatchdog.Log($"coolant: {n} errores de lectura seguidos ({result.Error?.GetType().Name}: {result.Error?.Message})");
+            // Sin lectura no hay latido: si esto sigue, el vigilante vuelve los ventiladores a automático a los 15 s por su
+            // cuenta. Coolant no espera tanto, porque sin temperaturas no puede vigilar nada. (Si el firmware no acepta la
+            // vuelta a automático, se reintenta en cada error, avisando solo la primera vez.)
+            if (n >= ReadErrorsToAuto && _fans.ManualActive) ReturnToAutoWithoutReadings(firstTime: !_blindAutoDone);
             RecordBlackBox(null, BlackBox.FlagReadError); // si el firmware deja de responder, que quede anotado
             return;
+        }
+        _heartbeat.Set(); // solo con una lectura de verdad: Coolant está vivo *y* ve las temperaturas
+        if (_readErrors > 0)
+        {
+            FanWatchdog.Log($"coolant: lecturas normales otra vez, tras {_readErrors} error(es) seguidos");
+            _readErrors = 0;
+            _blindAutoDone = false;
         }
         bool justReturned = _returnedFromNitroSense;
         _returnedFromNitroSense = false;
@@ -789,14 +901,20 @@ internal sealed class TrayContext : ApplicationContext
             notified = true;
         }
 
-        if (_fans.CheckTemperatures(s))
+        var guard = _fans.CheckTemperatures(s, ecSuspected: _ecHang.Suspected);
+        if (guard != ManualTempCheck.Result.Ok)
         {
             if (!curve) _form.SetFanManualUi(false);
             UpdateInterval();
+            string why = guard == ManualTempCheck.Result.TooHot
+                ? $"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C)"
+                : "El firmware no da la temperatura";
+            if (guard == ManualTempCheck.Result.Unknown)
+                FanWatchdog.Log($"coolant: sin temperatura en manual (CPU {Fmt(s.CpuTemp)}, GPU {Fmt(s.GpuTemp)}): vuelta a automático");
             // Con curva y carga fuerte esto pasa a menudo (la CPU llega a 96-97 °C en ráfagas aunque los
             // ventiladores vayan al 100 %), así que solo se avisa la primera vez. Ver docs/curvas.md.
             if (!curve || !_curveAutoNotified)
-                Notify($"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C): ventiladores en automático." +
+                Notify($"{why}: ventiladores en automático." +
                        (curve ? " La curva sigue cuando baje; no volveré a avisar de esto mientras siga la curva." : ""),
                     ToolTipIcon.Warning);
             _curveAutoNotified |= curve;
@@ -866,7 +984,7 @@ internal sealed class TrayContext : ApplicationContext
         try
         {
             File.WriteAllText(path, HistoryCsv.Build(rows, p => ProfileName((PerformanceProfile)p)), new System.Text.UTF8Encoding(true));
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false })?.Dispose();
+            Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{path}\"") { UseShellExecute = false })?.Dispose();
             Notify($"Historial exportado: {Path.GetFileName(path)} (en Documentos).", ToolTipIcon.Info);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
