@@ -2,6 +2,18 @@
 
 Los cambios importantes de cada versión de Coolant, de la más nueva a la más antigua. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones, [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.3.0] - sin publicar
+
+### Añadido
+
+- **Pestaña Ajustes** (icono de la derecha de la barra, o *Ajustes…* en el menú del icono). Reúne las opciones que antes eran casillas del menú del icono: Iniciar con Windows, Animación al abrir, Tecla NitroSense abre Coolant, Sugerencias de perfil (con *Editar reglas por app…*) y Caja negra, más la nueva *Gota con color de temperatura* y el atajo de carga máxima. Cada una funciona igual que antes. Si la ventana es baja o estrecha, la página se desplaza con la rueda del ratón.
+- **Acerca de**: versión, autor, memoria en uso, tiempo en abrir, modelo y si su control de ventiladores está probado (lo que piden los informes de fallo), y enlaces al repositorio, a *Informar de un problema* y a la carpeta de datos (`coolant.log`). Los enlaces se abren a través del Explorador de Windows, así que el navegador nunca arranca con los permisos de administrador de Coolant.
+- **Gota de la bandeja con color de temperatura.** Con la ventana cerrada, el icono de la bandeja pasa a ámbar, naranja o rojo cuando la CPU o la GPU se calientan, y muestra un "!" si el firmware deja de responder o el detector de EC colgado salta. Al abrir la ventana vuelve a la gota normal. Usa las lecturas que Coolant ya hace (cada 10 s con la ventana cerrada): ninguna consulta nueva al firmware. Solo cambia al cruzar una franja (media de dos lecturas y 3 °C de margen al bajar), así que no parpadea. Se apaga en Ajustes con *Gota con color de temperatura*.
+
+### Cambiado
+
+- El menú del icono se queda con las acciones rápidas: Abrir, Ventiladores en automático, el límite de carga, Ajustes…, la versión y Salir.
+
 ## [1.2.0] - 2026-12-10
 
 Revisión a fondo antes de abrir el repositorio: protección de los ventiladores más estricta, .NET 10 y documentación para colaborar.

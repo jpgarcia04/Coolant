@@ -54,6 +54,7 @@ Coolant habla con el portátil por **las mismas funciones WMI de Acer que usa Ni
 - **Detector de EC colgado.** Si el controlador del portátil empieza a dar datos imposibles (CPU a 25 °C con carga, ventiladores parados con la CPU caliente), Coolant avisa y te dice qué hacer. Ver [Problemas conocidos](#problemas-conocidos).
 - **Historial (caja negra).** Guarda las últimas 48 h de temperaturas, uso y modo de los ventiladores en un archivo fijo de ~270 KB, sin consultas extra al firmware. La pestaña Historial lo enseña en gráficas y lo exporta a CSV: sirve para ver qué pasó cuando algo fue raro.
 - **Iniciar con Windows** en la bandeja, sin aviso de UAC en cada arranque.
+- **La gota de la bandeja cambia de color** (ámbar, naranja, rojo) cuando la CPU o la GPU se calientan con la ventana cerrada, sin consultas extra al firmware. En Windows 11, arrastra el icono a la barra de tareas para tenerlo siempre a la vista.
 - **Ligero de verdad.** Con la ventana cerrada solo lee lo imprescindible, y se queda quieto al suspender, con la pantalla apagada o mientras NitroSense está abierto.
 
 <p align="center">
@@ -74,7 +75,7 @@ Otros Acer con NitroSense usan la misma interfaz WMI (`AcerGamingFunction`), as�
 1. Descarga **`Coolant-Setup.exe`** de la [última versión](https://github.com/jpgarcia04/coolant/releases/latest).
 2. Ejecútalo. Windows pedirá permiso de administrador: Coolant lo necesita para hablar con el firmware, igual que NitroSense.
 3. El instalador lo deja en `C:\Program Files\Coolant`, con acceso directo en el menú Inicio (y en el escritorio, si lo marcas). La casilla **Iniciar Coolant con Windows** viene marcada: arranca en la bandeja, sin aviso de UAC. Al iniciar sesión espera 3 minutos antes de hablar con el firmware (ver [Problemas conocidos](#problemas-conocidos)); mientras, el icono muestra la cuenta atrás.
-4. El icono de la gota aparece junto al reloj. Desde su menú puedes activar **Tecla NitroSense abre Coolant**.
+4. El icono de la gota aparece junto al reloj. En **Ajustes** (el icono de la derecha de la ventana, o *Ajustes…* en el menú del icono) puedes activar **Tecla NitroSense abre Coolant** y el resto de opciones. En *Acerca de* están la versión y los enlaces para informar de un problema.
 
 **El instalador todavía no está firmado**, así que Windows SmartScreen puede avisar de "editor desconocido". Cada versión publica el SHA-256 de `Coolant-Setup.exe` para que compruebes que es el original: `Get-FileHash .\Coolant-Setup.exe` tiene que dar el mismo valor (más en [SECURITY.md](SECURITY.md)).
 

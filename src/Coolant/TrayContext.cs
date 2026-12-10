@@ -21,6 +21,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly FanCurveController _curves;
     // EC colgado (2026-12-08): se detecta cruzando lo que ya se lee con el uso de CPU de Windows (sin consultas nuevas).
     private readonly EcHangDetector _ecHang = new();
+    /// <summary>Color de la gota de la bandeja según la temperatura; solo se enseña con la ventana cerrada.</summary>
+    private readonly UI.TrayHeat _heat = new();
+    private UI.TrayHeat.Level _trayShown = UI.TrayHeat.Level.Normal;
     private readonly CpuLoad _cpuLoad = new();
     private DateTime _ecNextNotify;
     private static readonly TimeSpan EcRenotify = TimeSpan.FromMinutes(15);
@@ -28,7 +31,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly string? _curveLoadError;
     private readonly Settings _settings = Settings.Load();
     private readonly NitroKeyHook _nitroKey;
-    private readonly ToolStripMenuItem _nitroKeyItem = new() { Text = "Tecla NitroSense abre Coolant" };
+    private bool _nitroKeyOn; // gancho de la tecla NitroSense puesto y activado (antes, la casilla del menú)
     private readonly System.Windows.Forms.Timer _learnTimeout = new() { Interval = 10_000 };
     private bool _curveAutoNotified;
     // Suspensión: al suspender se para todo (lecturas WMI y gancho de teclado) y al despertar se espera
@@ -58,16 +61,12 @@ internal sealed class TrayContext : ApplicationContext
     private readonly PowerWatcher _power; // con curva, avisar solo la primera vez que se vuelve a auto
     private readonly BatteryWmi? _battery;
     private readonly ToolStripMenuItem _batteryItem = new() { Text = "Carga al 100 % (quitar límite)" };
-    private readonly ToolStripMenuItem _autostartItem = new() { Text = "Iniciar con Windows" };
-    private readonly ToolStripMenuItem _splashItem = new() { Text = "Animación al abrir" };
     // Caja negra (1.1): anota cada 10 s lo que ya se lee, sin consultas nuevas al firmware. Ver History/BlackBox.cs.
     private readonly BlackBox _blackBox = new(BlackBox.DefaultPath);
-    private readonly ToolStripMenuItem _blackBoxItem = new() { Text = "Caja negra (historial)" };
 
     // Sugerencias de perfil (reglas por app del usuario, carga baja, batería): Coolant nunca cambia el perfil solo.
     private readonly ProfileAdvisor _advisor = new(Environment.ProcessorCount);
     private readonly byte _supportedProfiles;
-    private readonly ToolStripMenuItem _suggestItem = new() { Text = "Sugerencias de perfil" };
     private DateTime _rulesStamp;
     private double? _lastCpuLoad;
     private ProfileSuggestion? _suggestion;
@@ -100,12 +99,33 @@ internal sealed class TrayContext : ApplicationContext
         _form.SuggestionDismissed += DismissSuggestion;
         _form.CurveRequested += OnCurveRequested;
         _form.BatteryLimitRequested += OnBatteryLimitRequested;
-        _form.VisibleChanged += (_, _) => UpdateInterval();
+        _form.VisibleChanged += (_, _) => { UpdateInterval(); UpdateTrayIcon(); };
         _form.ProfileRequested += OnProfileRequested;
         _form.FanRequested += (manual, percent) => OnFanRequested(manual, percent);
         _form.CurveEdited += OnCurveEdited;
         _form.HistorySource = _blackBox.ReadInto;
         _form.HistoryExportRequested += ExportHistory;
+        // Ajustes: las preferencias que antes eran casillas del menú del icono. Cada una sigue haciendo lo mismo.
+        var prefs = _form.Settings;
+        prefs.StartupAnimation = _settings.StartupAnimation;
+        prefs.ProfileSuggestions = _settings.ProfileSuggestions;
+        prefs.BlackBox = _settings.BlackBox;
+        prefs.AutostartToggled += () => { ToggleAutostart(); RefreshAutostartItem(); };
+        prefs.AnimationToggled += ToggleStartupAnimation;
+        prefs.NitroKeyToggled += ToggleNitroKey;
+        prefs.SuggestionsToggled += ToggleSuggestions;
+        prefs.EditRulesRequested += EditRules;
+        prefs.BlackBoxToggled += ToggleBlackBox;
+        prefs.TrayHeatIcon = _settings.TrayHeatIcon;
+        prefs.TrayHeatToggled += () =>
+        {
+            _settings.TrayHeatIcon = prefs.TrayHeatIcon = !_settings.TrayHeatIcon;
+            _settings.Save();
+            UpdateTrayIcon();
+            prefs.Invalidate();
+        };
+        prefs.DataFolderRequested += OpenDataFolder;
+        _form.SettingsOpened += RefreshAutostartItem;
         _blackBox.Failed += msg => FanWatchdog.Log($"historial: no se pudo escribir {_blackBox.FilePath} ({msg}); se reintenta cada 10 min");
         // Apagar o cerrar sesión: que no se pierda el último minuto (las dos vías, como FanGuard: según cómo se cierre
         // Windows llega una u otra).
@@ -124,7 +144,7 @@ internal sealed class TrayContext : ApplicationContext
         if (_settings.NitroKeyEnabled && _settings.NitroKeyScan is uint scan)
         {
             _nitroKey.Key = (scan, _settings.NitroKeyExtended);
-            _nitroKeyItem.Checked = _nitroKey.Install();
+            SetNitroKeyUi(_nitroKey.Install());
         }
 
         // Si se vuelve a abrir Coolant.exe con la app ya en marcha, la otra instancia avisa por
@@ -152,35 +172,13 @@ internal sealed class TrayContext : ApplicationContext
                 GlobalHotkey.Modifiers.Control | GlobalHotkey.Modifiers.Alt | GlobalHotkey.Modifiers.Shift, Keys.B);
             _batteryHotkey.Pressed += ToggleBatteryLimit;
             if (_batteryHotkey.Registered) _batteryItem.ShortcutKeyDisplayString = _batteryHotkey.Description;
+            prefs.BatteryHotkey = _batteryHotkey.Description;
+            prefs.BatteryHotkeyRegistered = _batteryHotkey.Registered;
         }
         menu.Items.Add(new ToolStripSeparator());
-        _suggestItem.Checked = _settings.ProfileSuggestions;
-        _suggestItem.Click += (_, _) => ToggleSuggestions();
-        menu.Items.Add(_suggestItem);
-        menu.Items.Add("Editar reglas de perfil por app…", null, (_, _) => EditRules());
-        _nitroKeyItem.Click += (_, _) => ToggleNitroKey();
-        menu.Items.Add(_nitroKeyItem);
-        _autostartItem.Click += (_, _) => ToggleAutostart();
-        menu.Items.Add(_autostartItem);
-        // schtasks tarda unas décimas: se consulta fuera del hilo de la interfaz y la casilla se actualiza al llegar.
-        menu.Opening += (_, _) => RefreshAutostartItem();
-        _splashItem.Checked = _settings.StartupAnimation;
-        _splashItem.Click += (_, _) =>
-        {
-            _settings.StartupAnimation = _splashItem.Checked = !_splashItem.Checked;
-            _settings.Save();
-        };
-        menu.Items.Add(_splashItem);
-        _blackBoxItem.Checked = _settings.BlackBox;
-        _blackBoxItem.Click += (_, _) =>
-        {
-            _settings.BlackBox = _blackBoxItem.Checked = !_blackBoxItem.Checked;
-            _settings.Save();
-            if (!_settings.BlackBox) _blackBox.Flush(closeBucket: true); // lo anotado se queda; solo deja de anotar
-            else _blackBox.MarkStart();
-        };
-        menu.Items.Add(_blackBoxItem);
-        menu.Items.Add(new ToolStripSeparator());
+        // Las preferencias (inicio con Windows, tecla NitroSense, animación, sugerencias, caja negra) viven en la pestaña
+        // Ajustes de la ventana desde la 1.3.0; el menú se queda con las acciones rápidas.
+        menu.Items.Add("Ajustes…", null, (_, _) => ShowSettings());
         menu.Items.Add(new ToolStripMenuItem($"Coolant {Program.Version}") { Enabled = false }); // para los informes de fallos
         menu.Items.Add("Salir", null, (_, _) => ExitThread());
 
@@ -319,7 +317,7 @@ internal sealed class TrayContext : ApplicationContext
         if (_settings.NitroKeyEnabled && _settings.NitroKeyScan is uint scan && !_nitroKey.Installed)
         {
             _nitroKey.Key = (scan, _settings.NitroKeyExtended);
-            _nitroKeyItem.Checked = _nitroKey.Install();
+            SetNitroKeyUi(_nitroKey.Install());
         }
         if (_suspended)
         {
@@ -432,7 +430,8 @@ internal sealed class TrayContext : ApplicationContext
 
     private void ToggleSuggestions()
     {
-        _settings.ProfileSuggestions = _suggestItem.Checked = !_settings.ProfileSuggestions;
+        _settings.ProfileSuggestions = _form.Settings.ProfileSuggestions = !_settings.ProfileSuggestions;
+        _form.Settings.Invalidate();
         _settings.Save();
         _advisor.Pause();
         _suggestion = null;
@@ -457,11 +456,11 @@ internal sealed class TrayContext : ApplicationContext
 
     private void ToggleNitroKey()
     {
-        if (_nitroKeyItem.Checked || _nitroKey.Learning)
+        if (_nitroKeyOn || _nitroKey.Learning)
         {
             _learnTimeout.Stop();
             _nitroKey.Uninstall();
-            _nitroKeyItem.Checked = false;
+            SetNitroKeyUi(false);
             _settings.NitroKeyEnabled = false;
             _settings.Save();
             Notify("La tecla NitroSense vuelve a abrir NitroSense.", ToolTipIcon.Info);
@@ -475,6 +474,8 @@ internal sealed class TrayContext : ApplicationContext
         }
         _nitroKey.StartLearning();
         _learnTimeout.Start();
+        _form.Settings.NitroKey = SettingsPage.NitroKeyState.Learning;
+        _form.Settings.Invalidate();
         Notify("Pulsa ahora la tecla NitroSense (tienes 10 segundos).", ToolTipIcon.Info);
     }
 
@@ -485,7 +486,7 @@ internal sealed class TrayContext : ApplicationContext
         _settings.NitroKeyScan = scan;
         _settings.NitroKeyExtended = extended;
         _settings.Save();
-        _nitroKeyItem.Checked = true;
+        SetNitroKeyUi(true);
         Notify($"Tecla aprendida (código 0x{scan:X}{(extended ? ", extendida" : "")}). Ahora abre Coolant.", ToolTipIcon.Info);
     }
 
@@ -494,7 +495,7 @@ internal sealed class TrayContext : ApplicationContext
         _learnTimeout.Stop();
         if (!_nitroKey.Learning) return;
         _nitroKey.Uninstall();
-        _nitroKeyItem.Checked = false;
+        SetNitroKeyUi(false);
         Notify("No llegó ninguna tecla especial. Puede que en tu portátil la tecla funcione de otra forma: " +
                "si quieres que Coolant la reconozca, abre un informe de compatibilidad en GitHub.", ToolTipIcon.Warning);
     }
@@ -539,7 +540,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             // schtasks tarda unas décimas: fuera del hilo de la interfaz para no retrasar el arranque.
             var state = await Task.Run(Autostart.GetState);
-            _autostartItem.Checked = state == Autostart.State.On;
+            SetAutostartUi(state);
             if (state == Autostart.State.OtherPath)
                 Notify("La tarea de inicio con Windows apunta a otra copia de Coolant. " +
                     "Desactiva y vuelve a activar \"Iniciar con Windows\" para usar esta.", ToolTipIcon.Info);
@@ -552,9 +553,47 @@ internal sealed class TrayContext : ApplicationContext
         try
         {
             var state = await Task.Run(Autostart.GetState);
-            if (!_exiting) _autostartItem.Checked = state == Autostart.State.On;
+            if (!_exiting) SetAutostartUi(state);
         }
         catch (Exception ex) { FanWatchdog.LogError("coolant: no se pudo consultar la tarea de inicio", ex); }
+    }
+
+    private void SetAutostartUi(Autostart.State state)
+    {
+        _form.Settings.AutostartState = state;
+        _form.Settings.Invalidate();
+    }
+
+    private void SetNitroKeyUi(bool on)
+    {
+        _nitroKeyOn = on;
+        _form.Settings.NitroKey = on ? SettingsPage.NitroKeyState.On : SettingsPage.NitroKeyState.Off;
+        _form.Settings.Invalidate();
+    }
+
+    private void ToggleStartupAnimation()
+    {
+        _settings.StartupAnimation = _form.Settings.StartupAnimation = !_settings.StartupAnimation;
+        _settings.Save();
+        _form.Settings.Invalidate();
+    }
+
+    private void ToggleBlackBox()
+    {
+        _settings.BlackBox = _form.Settings.BlackBox = !_settings.BlackBox;
+        _settings.Save();
+        if (!_settings.BlackBox) _blackBox.Flush(closeBucket: true); // lo anotado se queda; solo deja de anotar
+        else _blackBox.MarkStart();
+        _form.Settings.Invalidate();
+    }
+
+    /// <summary>%LOCALAPPDATA%\Coolant (ajustes, curvas, historial y coolant.log, que piden los informes de fallo).</summary>
+    private void OpenDataFolder()
+    {
+        string dir = Path.GetDirectoryName(FanWatchdog.LogPath)!;
+        try { Directory.CreateDirectory(dir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (!ShellOpen.Folder(dir)) Notify($"No se pudo abrir la carpeta. Está en {dir}", ToolTipIcon.Warning);
     }
 
     private static bool IsPowerOfTen(int n)
@@ -762,6 +801,8 @@ internal sealed class TrayContext : ApplicationContext
                 }
                 UpdateInterval();
                 _tray.Text = "Coolant: en pausa mientras NitroSense está abierto";
+                _heat.Reset(); // sin lecturas: gota normal, no un color viejo
+                UpdateTrayIcon();
                 if (_curves.Active is not null) _form.SetCurveInfo("en pausa (NitroSense abierto)");
                 Notify("NitroSense está abierto: Coolant se aparta (ventiladores en automático) hasta que lo cierres.", ToolTipIcon.Info);
             }
@@ -834,6 +875,8 @@ internal sealed class TrayContext : ApplicationContext
             _readStuck = true;
             FanWatchdog.Log($"coolant: una lectura del firmware lleva {secs:F0} s sin volver");
             _tray.Text = "Coolant: el firmware no responde";
+            _heat.Update(null, null, alert: true);
+            UpdateTrayIcon();
         }
         RecordBlackBox(null, BlackBox.FlagReadError);
     }
@@ -857,6 +900,8 @@ internal sealed class TrayContext : ApplicationContext
         if (result.Snapshot is not { } s)
         {
             _tray.Text = "Coolant: error de lectura";
+            _heat.Update(null, null, alert: true);
+            UpdateTrayIcon();
             // Se apunta el primero con su traza y luego solo el 10.º, el 100.º..., para que un firmware que no responde
             // durante horas no llene el registro.
             int n = ++_readErrors;
@@ -940,6 +985,8 @@ internal sealed class TrayContext : ApplicationContext
         // NotifyIcon.Text admite como máximo 63 caracteres
         string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
         _tray.Text = tip.Length > 63 ? tip[..63] : tip;
+        _heat.Update(s.CpuTemp, s.GpuTemp, alert: _ecHang.Suspected);
+        UpdateTrayIcon(s);
 
         RecordBlackBox(s, request.Full ? BlackBox.FlagFull : (byte)0);
         UpdateSuggestion(s);
@@ -1057,11 +1104,39 @@ internal sealed class TrayContext : ApplicationContext
         return me.PrivateMemorySize64 / (1024 * 1024);
     }
 
+    /// <summary>
+    /// Pone la gota de la bandeja que toca: la de color con la ventana cerrada (si la opción está activa) y la normal con
+    /// la ventana abierta. Solo llama a Windows si cambia, o sea, al cruzar una franja (unas pocas veces por hora).
+    /// </summary>
+    private void UpdateTrayIcon(SensorSnapshot? s = null)
+    {
+        var want = _settings.TrayHeatIcon && !_form.Visible ? _heat.Current : UI.TrayHeat.Level.Normal;
+        if (want == _trayShown || _exiting) return;
+        _tray.Icon = AppIcon.ForHeat(want);
+        FanWatchdog.Log($"bandeja: gota {HeatName(want)}" + (s is { } r ? $" (CPU {Fmt(r.CpuTemp)} °C, GPU {Fmt(r.GpuTemp)} °C)" : ""));
+        _trayShown = want;
+    }
+
+    private static string HeatName(UI.TrayHeat.Level level) => level switch
+    {
+        UI.TrayHeat.Level.Warm => "templada",
+        UI.TrayHeat.Level.Hot => "caliente",
+        UI.TrayHeat.Level.Critical => "muy caliente",
+        UI.TrayHeat.Level.Alert => "de alerta",
+        _ => "normal",
+    };
+
     private void ShowForm()
     {
         _form.Show();
         _form.Activate();
         Refresh(sync: true); // antes del primer fotograma, para que no se vean datos viejos deslizándose
+    }
+
+    private void ShowSettings()
+    {
+        _form.ShowSettings(); // antes de mostrarla, para que no se vea un momento la pestaña anterior
+        ShowForm();
     }
 
     private void ToggleForm()

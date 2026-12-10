@@ -1,4 +1,5 @@
 using Coolant.Hardware;
+using Coolant.UI;
 
 static class T
 {
@@ -63,6 +64,29 @@ static class T
         Check(Feed(d5, 4, 45, 59, 4) == EcHangDetector.Change.Cleared && !d5.Suspected, "se resuelve con la CPU a 45 °C dos lecturas");
         var d6 = new EcHangDetector();
         Check(Feed(d6, 120, 32, 50, 10) == EcHangDetector.Change.None, "CPU 32 °C con poco uso: no salta (umbral 30)");
+
+        // ── Gota de la bandeja (color por temperatura) ──────────
+        static TrayHeat.Level Run(params (int? cpu, int? gpu)[] reads)
+        {
+            var h = new TrayHeat();
+            foreach (var (cpu, gpu) in reads) h.Update(cpu, gpu, alert: false);
+            return h.Current;
+        }
+        Check(Run((45, 0), (48, 0)) == TrayHeat.Level.Normal, "reposo (CPU 45-48 °C, GPU apagada): gota normal");
+        Check(Run((49, 40), (90, 40)) == TrayHeat.Level.Normal, "una ráfaga suelta de 90 °C (media 69,5 con la anterior): normal...");
+        Check(Run((50, 40), (91, 40)) == TrayHeat.Level.Warm, "...con media 70,5: templada, no roja");
+        Check(Run((88, 60), (89, 60)) == TrayHeat.Level.Critical, "CPU 88-89 °C sostenida: muy caliente");
+        Check(Run((60, 76), (60, 76)) == TrayHeat.Level.Hot, "GPU 76 °C: caliente aunque la CPU esté fresca");
+        Check(Run((72, 50), (72, 50), (68, 50), (68, 50)) == TrayHeat.Level.Warm, "baja a 68 °C (umbral 70 - 3 = 67): sigue templada");
+        Check(Run((72, 50), (72, 50), (66, 50), (66, 50)) == TrayHeat.Level.Normal, "baja a 66 °C: vuelve a normal");
+        Check(Run((85, 50), (85, 50), (null, 50)) == TrayHeat.Level.Normal, "sin temperatura de CPU no se queda con la vieja");
+        var ha = new TrayHeat();
+        ha.Update(25, 59, alert: true);
+        Check(ha.Current == TrayHeat.Level.Alert, "EC colgado: gota de alerta");
+        Check(ha.Update(50, 50, alert: false) && ha.Current == TrayHeat.Level.Normal, "se resuelve: vuelve a la franja real");
+        var hr = new TrayHeat();
+        hr.Update(90, 80, false); hr.Update(90, 80, false); hr.Reset();
+        Check(hr.Current == TrayHeat.Level.Normal, "Reset (NitroSense abierto): gota normal");
 
         Console.WriteLine(fails == 0 ? "\nTodo bien." : $"\n{fails} fallos.");
         return fails == 0 ? 0 : 1;
