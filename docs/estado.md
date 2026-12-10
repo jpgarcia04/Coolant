@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-10 (Coolant 1.2.0 publicada y repo público).
+Última actualización: 2026-12-10 (gota de la bandeja con color de temperatura, sin publicar).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
@@ -154,6 +154,9 @@ dotnet run -c Release
   - Repaso antes de abrirlo, en solo lectura: en toda la historia (ramas, etiquetas y cabezas de los PR) no hay secretos ni datos personales (usuario de Windows, nombre del equipo, correo, rutas de OneDrive), y tampoco en las descripciones de los PR, los comentarios ni las Releases. El correo de JP sigue en los metadatos de sus commits y etiquetas, como decidió el 2026-12-09.
   - Repo público y comprobado sin sesión (repo, Release y API). *Private vulnerability reporting* activado (la API devuelve `"enabled": true`), que es lo que enlaza SECURITY.md. El escaneo de secretos y la protección de push venían desactivados; activados el mismo día con el OK de JP (la API los da como `enabled`, sin alertas abiertas).
 
+- 2026-12-10: **investigación RunCat 365 y Microsoft Store** (solo lectura), informe: https://claude.ai/artifact/HT9nDvzWgaP8uAdAEHDRfX. Resumen: RunCat no es rival (no controla hardware); a la Store no se puede entrar como MSIX porque Coolant necesita administrador; la vía EXE exige firmar con una CA reconocida (SignPath Foundation gratis, Certum Open Source ~49 €), política de privacidad y pasar revisión, y la Store no actualiza sola. Recomendación: antes de la Store, firma → winget → interfaz en inglés.
+- 2026-12-10: **gota de la bandeja con color de temperatura** (1.3.0, sin publicar). Solo con la ventana cerrada; al abrirla vuelve a la normal (JP la tiene casi siempre abierta en el monitor vertical, así que es para cuando la cierra). Franjas: CPU 70/80/87 °C, GPU 65/75/82 °C (la peor manda), media de dos lecturas y 3 °C de histéresis al bajar; "!" con lectura fallida o EC sospechoso. Iconos pre-generados por `tools/make-icon.py` (`coolant-warm/hot/critical/alert.ico`, ~10 KB cada uno, cargados solo la primera vez que hacen falta). Cero consultas nuevas: reusa la lectura de cada 10 s. Lógica en `UI/TrayHeat.cs` con 11 pruebas en FanEditor.Tests. Cada cambio deja una línea `bandeja: gota ...` en `coolant.log`. Opción en el menú para apagarla. Falta probarla en el portátil (RAM/arranque como la 1.2: máximo +3 MB).
+
 ## Pendiente
 
 1. Convivencia con NitroSense: hecho (2026-12-07). Sus servicios no pisan nada, y los fallos de su ventana quedan fuera de alcance por decisión de JP. Más adelante, si JP quiere: comprobar si Coolant funciona igual con los servicios de Acer parados (no desinstalar sin su decisión, AGENTS.md regla 5).
@@ -169,6 +172,7 @@ dotnet run -c Release
 11. **Caja negra (1.1): seguir vigilando** que tras suspender o apagar y volver se vean los huecos rayados y la marca de arranque (aún no visto en el portátil).
 12. **1.2.0: probada (2026-12-09), publicada e instalada en el portátil (2026-12-10).** Hecho.
 13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
+14. **Gota de color (1.3.0): probar en el portátil.** Con la ventana cerrada, calentar (jugar) y ver cambiar la gota y las líneas `bandeja:` del log; al abrir la ventana vuelve a la normal; la opción del menú la apaga; RAM y arranque como la 1.2.
 
 ## Decisiones
 
@@ -185,6 +189,7 @@ dotnet run -c Release
 - 2026-12-08: de las dos propuestas (asesor y MCP) solo se harán perfil por app con reglas de JP y MCP fase 1, después de la 1.0. JP aprueba leer RPM cada 10 s con la ventana cerrada si alguna función lo necesita (hoy ninguna).
 - 2026-12-09: el correo de JP en los commits se queda. No se publica con huecos conocidos. Manual y curvas, bloqueados en modelos no probados (lista en `Hardware/ModelSupport.cs`). .NET 10.
 - 2026-12-09: MCP aparcado sin fecha. Caja negra ligera como 1.1: solo lo que Coolant ya lee, sin consultas nuevas al EC, sin top de procesos, vista que solo carga al abrirla; regla dura de JP: +≤3 MB de RAM y arranque sin empeorar, o no entra.
+- 2026-12-10: Microsoft Store aparcada (MSIX imposible con admin; vía EXE solo tras firma, winget e inglés). La gota de color solo actúa con la ventana cerrada.
 - 2026-12-10: repo público (JP). Las etiquetas `v*` se suben desde el portátil (desde la nube no se puede) y la Release la crea el workflow, nunca a mano.
 
 ## Preguntas abiertas

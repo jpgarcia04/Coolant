@@ -54,6 +54,7 @@ Coolant habla con el portátil por **las mismas funciones WMI de Acer que usa Ni
 - **Detector de EC colgado.** Si el controlador del portátil empieza a dar datos imposibles (CPU a 25 °C con carga, ventiladores parados con la CPU caliente), Coolant avisa y te dice qué hacer. Ver [Problemas conocidos](#problemas-conocidos).
 - **Historial (caja negra).** Guarda las últimas 48 h de temperaturas, uso y modo de los ventiladores en un archivo fijo de ~270 KB, sin consultas extra al firmware. La pestaña Historial lo enseña en gráficas y lo exporta a CSV: sirve para ver qué pasó cuando algo fue raro.
 - **Iniciar con Windows** en la bandeja, sin aviso de UAC en cada arranque.
+- **La gota de la bandeja cambia de color** (ámbar, naranja, rojo) cuando la CPU o la GPU se calientan con la ventana cerrada, sin consultas extra al firmware. En Windows 11, arrastra el icono a la barra de tareas para tenerlo siempre a la vista.
 - **Ligero de verdad.** Con la ventana cerrada solo lee lo imprescindible, y se queda quieto al suspender, con la pantalla apagada o mientras NitroSense está abierto.
 
 <p align="center">

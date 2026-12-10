@@ -2,6 +2,12 @@
 
 Los cambios importantes de cada versión de Coolant, de la más nueva a la más antigua. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones, [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.3.0] - sin publicar
+
+### Añadido
+
+- **Gota de la bandeja con color de temperatura.** Con la ventana cerrada, el icono de la bandeja pasa a ámbar, naranja o rojo cuando la CPU o la GPU se calientan, y muestra un "!" si el firmware deja de responder o el detector de EC colgado salta. Al abrir la ventana vuelve a la gota normal. Usa las lecturas que Coolant ya hace (cada 10 s con la ventana cerrada): ninguna consulta nueva al firmware. Solo cambia al cruzar una franja (media de dos lecturas y 3 °C de margen al bajar), así que no parpadea. Se apaga en el menú de la bandeja con *Gota con color de temperatura*.
+
 ## [1.2.0] - 2026-12-10
 
 Revisión a fondo antes de abrir el repositorio: protección de los ventiladores más estricta, .NET 10 y documentación para colaborar.
