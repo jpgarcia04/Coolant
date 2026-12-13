@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-10 (gota de la bandeja con color y pestaña Ajustes, en PR para la 1.3.0).
+Última actualización: 2026-12-13 (Coolant 1.3.0 probada en el portátil y publicada).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
@@ -164,6 +164,7 @@ dotnet run -c Release
   - Coste: sin consultas al firmware ni escrituras nuevas; la página solo se dibuja mientras se ve (se repinta con cada lectura para la memoria). Al arrancar solo se crea un panel oculto más, y el menú del icono tiene 5 elementos menos.
   - Probado aquí: compila sin avisos. La página se dibujó a PNG en Linux (con fuentes del sistema) en ancho normal, ventana vertical de 1080 px y 860×544 desplazada. **Falta probar en el portátil:** RAM y arranque frente a la 1.2.0 (~41 MB, ~435 ms; regla de JP: +≤3 MB y el arranque no puede empeorar), los interruptores (sobre todo Iniciar con Windows y aprender la tecla NitroSense), la rueda en una ventana baja y que los enlaces abran el navegador **sin elevar** (Administrador de tareas > Detalles > columna "Elevado": No).
   - El PR 20 incluye el PR 19 (gota de color), para que JP pruebe un solo instalador. Su opción `TrayHeatIcon` está como fila de Ajustes (llama a `UpdateTrayIcon`), no en el menú.
+- 2026-12-13: **1.3.0 probada por JP en el portátil** con el instalador del artefacto del PR 20 (`e38ffea`), instalado encima de la 1.2.0: `coolant.log` dice "coolant 1.3.0: modelo Nitro ANV15-51"; primera apertura tras instalar 800 ms (no cuenta), segunda **452 ms**; RAM privada 22 MB antes y **42 MB** al terminar la animación en las dos. Frente a la 1.2.0 (411-435 ms, 41-42 MB): RAM igual (cumple +≤3 MB); arranque una sola medida algo por encima, dentro del ruido ya visto (420-510 ms). JP: los enlaces de Acerca de funcionan bien. Sin comprobar todavía: que el navegador abra sin elevar (columna «Elevado»), el cambio de color de la gota al calentar y cada interruptor de Ajustes. JP decidió publicarla.
 
 ## Pendiente
 
@@ -180,7 +181,7 @@ dotnet run -c Release
 11. **Caja negra (1.1): seguir vigilando** que tras suspender o apagar y volver se vean los huecos rayados y la marca de arranque (aún no visto en el portátil).
 12. **1.2.0: probada (2026-12-09), publicada e instalada en el portátil (2026-12-10).** Hecho.
 13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
-14. **Gota de color (1.3.0): probar en el portátil.** Con la ventana cerrada, calentar (jugar) y ver cambiar la gota y las líneas `bandeja:` del log; al abrir la ventana vuelve a la normal; la opción del menú la apaga; RAM y arranque como la 1.2.
+14. **1.3.0: probada (RAM y arranque) y publicada (2026-12-13).** Queda por comprobar en uso normal: Con la ventana cerrada, calentar (jugar) y ver cambiar la gota y las líneas `bandeja:` del log; al abrir la ventana vuelve a la normal; la opción del menú la apaga; RAM y arranque como la 1.2.
 
 ## Decisiones
 
