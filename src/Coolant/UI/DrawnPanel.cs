@@ -11,6 +11,10 @@ internal sealed class DrawnPanel : Control
     private Action<PointF>? _dragging;
     private Action? _dragEnd;
 
+    /// <summary>Rueda del ratón (delta de Windows: 120 por muesca). Solo la usan las páginas que se desplazan.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Action<int>? Wheel { get; set; }
+
     public DrawnPanel(Action<Graphics, RectangleF, DrawnPanel> paint)
     {
         _paint = paint;
@@ -51,9 +55,24 @@ internal sealed class DrawnPanel : Control
         Cursor = Find(e.Location) is not null ? Cursors.Hand : Cursors.Default;
     }
 
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        Wheel?.Invoke(e.Delta);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        // Si Windows no tiene activado "desplazar ventanas inactivas al pasar por encima", la rueda va al control con el
+        // foco: se lo damos al pasar por encima (en esta ventana no hay nada más que use el teclado).
+        if (Wheel is not null && FindForm() is { ContainsFocus: true }) Focus();
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        if (Wheel is not null) Focus();
         if (e.Button != MouseButtons.Left || Find(e.Location) is not { } hit) return;
         if (hit.Drag is not null)
         {

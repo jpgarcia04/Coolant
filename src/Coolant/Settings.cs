@@ -21,6 +21,8 @@ internal sealed class Settings
     public string? FanCurve { get; set; }
     /// <summary>Caja negra: anotar cada 10 s lo que ya se lee (historial.bin, 48 h, ~270 KB).</summary>
     public bool BlackBox { get; set; } = true;
+    /// <summary>Con la ventana cerrada, la gota de la bandeja cambia de color con la temperatura (UI/TrayHeat.cs).</summary>
+    public bool TrayHeatIcon { get; set; } = true;
     /// <summary>
     /// En un modelo en el que no se ha probado el control manual (ver Hardware/ModelSupport.cs), el usuario aceptó usar
     /// el modo Manual y las curvas igualmente.
