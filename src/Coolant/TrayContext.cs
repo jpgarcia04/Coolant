@@ -230,6 +230,7 @@ internal sealed class TrayContext : ApplicationContext
             FanWatchdog.Log(CallStats.TakeSummary());
             if (_settings.BlackBox) FanWatchdog.Log(_blackBox.TakeSummary());
             if (_form.TakeFrameStats() is string frames) FanWatchdog.Log(frames);
+            if (_form.TakeProcessStats() is string procs) FanWatchdog.Log(procs);
         };
         _statsTimer.Start();
         _hookRefresh.Tick += (_, _) =>

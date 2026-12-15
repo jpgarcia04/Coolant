@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Coolant.Platform;
+
+/// <summary>
+/// Lista de procesos para la pestaña Procesos, leída de Windows sin abrir los procesos: una sola llamada,
+/// NtQuerySystemInformation(SystemProcessInformation), devuelve todos con su padre, sesión, tiempo de CPU y conjunto
+/// de trabajo privado (lo mismo que usa el Administrador de tareas). Solo lectura, sin WMI y sin tocar el firmware.
+///
+/// Además, para las raíces de cada app (unas decenas, no los ~300 procesos): qué procesos tienen una ventana de app
+/// visible (EnumWindows) y la ruta del ejecutable (OpenProcess con el permiso mínimo de consulta, que se cierra al
+/// momento; se guarda mientras el proceso exista). El nombre que se enseña sale de la descripción del ejecutable,
+/// leída una vez por ejecutable.
+///
+/// Solo existe con la pestaña Procesos visible: al salir de ella se libera todo (<see cref="Dispose"/>).
+/// </summary>
+internal sealed unsafe class ProcessTable : IDisposable
+{
+    private byte* _buffer;
+    private int _bufferSize;
+    private Dictionary<(int, long), string> _names = new(), _namesNext = new();
+    private readonly Dictionary<(int, long), string?> _paths = new();
+    private readonly Dictionary<string, string?> _descriptions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<int> _windowPids = new();
+    private readonly List<(int, long)> _stale = new();
+
+    public List<ProcSample> Samples { get; } = new(400);
+
+    /// <summary>Tamaño del buffer de la última lectura (para medir lo que cuesta).</summary>
+    public int BufferBytes => _bufferSize;
+
+    /// <summary>Lee todos los procesos. false si Windows no contesta (la pestaña lo dice y no enseña nada).</summary>
+    public bool Sample()
+    {
+        Samples.Clear();
+        if (_buffer is null) Grow(512 * 1024);
+        int status = 0;
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            status = NtQuerySystemInformation(SystemProcessInformation, _buffer, _bufferSize, out int needed);
+            if (status != StatusInfoLengthMismatch) break;
+            Grow(needed + 64 * 1024); // margen: entre una llamada y otra pueden aparecer procesos
+        }
+        if (status != 0) return false;
+
+        _namesNext.Clear();
+        byte* p = _buffer;
+        while (true)
+        {
+            int next = *(int*)p;
+            int pid = (int)*(nint*)(p + 0x50);
+            int parent = (int)*(nint*)(p + 0x58);
+            long create = *(long*)(p + 0x20);
+            var key = (pid, create);
+            if (!_names.TryGetValue(key, out var name))
+            {
+                ushort len = *(ushort*)(p + 0x38);
+                char* str = *(char**)(p + 0x40);
+                name = pid == 0 ? "Idle" : len == 0 || str is null ? "System" : new string(str, 0, len / 2);
+            }
+            _namesNext[key] = name;
+            Samples.Add(new ProcSample(pid, parent, name,
+                Session: *(int*)(p + 0x64),
+                CreateTime: create,
+                CpuTime: *(long*)(p + 0x28) + *(long*)(p + 0x30),
+                PrivateBytes: *(long*)(p + 0x08)));
+            if (next == 0) break;
+            p += next;
+        }
+        (_names, _namesNext) = (_namesNext, _names);
+
+        // Rutas de procesos que ya no existen fuera.
+        _stale.Clear();
+        foreach (var k in _paths.Keys) if (!_names.ContainsKey(k)) _stale.Add(k);
+        foreach (var k in _stale) _paths.Remove(k);
+        return true;
+    }
+
+    /// <summary>Apunta qué procesos tienen ahora una ventana de app (visible, sin dueño, no de herramientas, no oculta por DWM).</summary>
+    public void RefreshWindows()
+    {
+        _windowPids.Clear();
+        var handle = GCHandle.Alloc(_windowPids);
+        try { EnumWindows(&OnWindow, GCHandle.ToIntPtr(handle)); }
+        finally { handle.Free(); }
+    }
+
+    public bool HasWindow(int pid) => _windowPids.Contains(pid);
+
+    [UnmanagedCallersOnly]
+    private static int OnWindow(IntPtr hwnd, IntPtr state)
+    {
+        if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GwOwner) != IntPtr.Zero) return 1;
+        if (((long)GetWindowLongPtrW(hwnd, GwlExStyle) & WsExToolWindow) != 0) return 1;
+        int cloaked = 0;
+        if (DwmGetWindowAttribute(hwnd, DwmwaCloaked, &cloaked, sizeof(int)) == 0 && cloaked != 0) return 1;
+        uint pid;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (GCHandle.FromIntPtr(state).Target is HashSet<int> set) set.Add((int)pid);
+        return 1;
+    }
+
+    /// <summary>Ruta del ejecutable (null si no se puede leer). Se guarda mientras el proceso exista.</summary>
+    public string? PathOf(ProcSample s)
+    {
+        var key = (s.Pid, s.CreateTime);
+        if (_paths.TryGetValue(key, out var cached)) return cached;
+        string? path = null;
+        IntPtr h = OpenProcess(ProcessQueryLimitedInformation, false, (uint)s.Pid);
+        if (h != IntPtr.Zero)
+        {
+            try
+            {
+                // ¿Es el mismo proceso de la muestra? (Windows reutiliza los pid.)
+                if (GetProcessTimes(h, out long created, out _, out _, out _) && created == s.CreateTime)
+                {
+                    char* buf = stackalloc char[1024];
+                    int size = 1024;
+                    if (QueryFullProcessImageNameW(h, 0, buf, ref size)) path = new string(buf, 0, size);
+                }
+            }
+            finally { CloseHandle(h); }
+        }
+        _paths[key] = path;
+        return path;
+    }
+
+    /// <summary>Descripción del ejecutable ("Brave Browser", "Claude"), una vez por ejecutable.</summary>
+    public string? Describe(string path)
+    {
+        if (_descriptions.TryGetValue(path, out var d)) return d;
+        try { d = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim(); }
+        catch (Exception ex) when (ex is FileNotFoundException or IOException or UnauthorizedAccessException or ArgumentException) { d = null; }
+        _descriptions[path] = d;
+        return d;
+    }
+
+    private void Grow(int size)
+    {
+        if (_buffer is not null) NativeMemory.Free(_buffer);
+        _buffer = (byte*)NativeMemory.Alloc((nuint)size);
+        _bufferSize = size;
+    }
+
+    public void Dispose()
+    {
+        if (_buffer is not null) NativeMemory.Free(_buffer);
+        _buffer = null;
+        _bufferSize = 0;
+        Samples.Clear();
+        Samples.TrimExcess();
+        _names.Clear(); _namesNext.Clear(); _paths.Clear(); _descriptions.Clear(); _windowPids.Clear();
+    }
+
+    // Diseño de SYSTEM_PROCESS_INFORMATION en x64 (el mismo desde Vista): 0x00 NextEntryOffset, 0x08
+    // WorkingSetPrivateSize, 0x20 CreateTime, 0x28 UserTime, 0x30 KernelTime, 0x38 ImageName (UNICODE_STRING: Length
+    // en 0x38, Buffer en 0x40), 0x50 UniqueProcessId, 0x58 InheritedFromUniqueProcessId, 0x64 SessionId.
+    // Coolant solo se publica para win-x64 (installer/coolant.iss y el workflow).
+    private const int SystemProcessInformation = 5;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint GwOwner = 4;
+    private const int GwlExStyle = -20;
+    private const long WsExToolWindow = 0x80;
+    private const uint DwmwaCloaked = 14;
+
+    [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int cls, byte* buffer, int length, out int returned);
+    [DllImport("user32.dll")] private static extern int EnumWindows(delegate* unmanaged<IntPtr, IntPtr, int> callback, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, uint* pid);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attr, void* value, int size);
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] private static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageNameW(IntPtr h, uint flags, char* name, ref int size);
+}

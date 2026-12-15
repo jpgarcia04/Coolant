@@ -22,6 +22,13 @@ internal sealed class SystemStats : IDisposable
     private Task? _task;
     private double _gpuUse = double.NaN; // NaN = sin dato; se escribe desde otro hilo
 
+    /// <summary>
+    /// Con la pestaña Procesos visible: además del total, el % de GPU de cada proceso (su motor más ocupado), sacado de
+    /// los mismos contadores que ya se leen cada segundo. No añade ninguna lectura; solo agrupa por pid.
+    /// </summary>
+    public bool PerProcessGpu { get; set; }
+    public IReadOnlyDictionary<int, double>? GpuByPid => _counters?.ByPid;
+
     public double? CpuUse { get; private set; }
     public double? GpuUse => Volatile.Read(ref _gpuUse) is var v && double.IsNaN(v) ? null : v;
     public double RamUse { get; private set; }
@@ -48,7 +55,7 @@ internal sealed class SystemStats : IDisposable
             _task = Task.Run(() =>
             {
                 if (!_opened) { _counters = TaskManagerCounters.TryOpen(); _opened = true; return; }
-                Volatile.Write(ref _gpuUse, _counters?.Read() ?? double.NaN);
+                Volatile.Write(ref _gpuUse, _counters?.Read(PerProcessGpu) ?? double.NaN);
             });
     }
 
@@ -89,6 +96,10 @@ internal sealed class TaskManagerCounters : IDisposable
     private uint _bufferSize;
     private readonly Dictionary<string, double> _engines = new();
     private readonly object _lock = new();
+    private Dictionary<int, double>? _byPid;
+
+    /// <summary>% de GPU por proceso de la última lectura pedida con perProcess (diccionario nuevo cada vez: se lee desde otro hilo).</summary>
+    public IReadOnlyDictionary<int, double>? ByPid => Volatile.Read(ref _byPid);
 
     private TaskManagerCounters(IntPtr query, IntPtr gpu, string? luid) => (_query, _gpu, _luid) = (query, gpu, luid);
 
@@ -112,16 +123,16 @@ internal sealed class TaskManagerCounters : IDisposable
     }
 
     /// <summary>% de la GPU desde la lectura anterior; null si falla.</summary>
-    public double? Read()
+    public double? Read(bool perProcess = false)
     {
         lock (_lock)
         {
             if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return null;
-            return ReadGpu();
+            return ReadGpu(perProcess);
         }
     }
 
-    private double? ReadGpu()
+    private double? ReadGpu(bool perProcess)
     {
         uint size = _bufferSize;
         int r = PdhGetFormattedCounterArrayW(_gpu, PdhFmtDouble, ref size, out uint count, _buffer);
@@ -138,6 +149,7 @@ internal sealed class TaskManagerCounters : IDisposable
         // Instancias tipo "pid_1234_luid_0x00000000_0x0000D1B5_phys_0_eng_0_engtype_3D": se suma por motor
         // (lo que va desde "luid_"), de cualquier tipo, como el Administrador de tareas.
         _engines.Clear();
+        var byPid = perProcess ? new Dictionary<int, double>() : null;
         int itemSize = Marshal.SizeOf<PdhFmtCounterValueItem>();
         for (int i = 0; i < count; i++)
         {
@@ -147,10 +159,15 @@ internal sealed class TaskManagerCounters : IDisposable
             if (name is null) continue;
             int l = name.IndexOf("luid_", StringComparison.Ordinal);
             if (l < 0) continue;
+            // Por proceso, como la columna GPU del Administrador de tareas: su motor más ocupado, de cualquier GPU.
+            if (byPid is not null && name.StartsWith("pid_", StringComparison.Ordinal)
+                && int.TryParse(name.AsSpan(4, Math.Max(0, name.IndexOf('_', 4) - 4)), out int pid))
+                byPid[pid] = Math.Max(byPid.GetValueOrDefault(pid), item.Value);
             string engine = name[l..];
             if (_luid is not null && !engine.StartsWith(_luid, StringComparison.OrdinalIgnoreCase)) continue;
             _engines[engine] = _engines.GetValueOrDefault(engine) + item.Value;
         }
+        Volatile.Write(ref _byPid, byPid);
         return _engines.Count == 0 ? 0 : Math.Clamp(_engines.Values.Max(), 0, 100);
     }
 

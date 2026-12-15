@@ -24,7 +24,7 @@ internal sealed class MainForm : Form
         (PerformanceProfile.Turbo, "Turbo"),
     ];
 
-    private enum Page { Home, Fans, History, Settings }
+    private enum Page { Home, Fans, History, Processes, Settings }
 
     private readonly (PerformanceProfile Profile, string Name)[] _profiles;
     private readonly List<CurveSet> _curves;
@@ -36,9 +36,10 @@ internal sealed class MainForm : Form
     private readonly bool _batterySupported;
     private readonly HomeState _home = new();
     private readonly HeroView _hero;
-    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert, _historyPanel, _settingsPanel;
+    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert, _historyPanel, _processesPanel, _settingsPanel;
     // Historial (caja negra): los datos solo se leen al abrir la pestaña y se sueltan al salir de ella.
     private readonly HistoryPage _history;
+    private readonly ProcessesPage _processes;
 
     /// <summary>Pestaña Ajustes (preferencias y «Acerca de»). TrayContext le pone el estado y escucha sus eventos.</summary>
     internal SettingsPage Settings { get; }
@@ -123,12 +124,15 @@ internal sealed class MainForm : Form
         _fansPage = new DrawnPanel(DrawFansPage) { Dock = DockStyle.Fill, Visible = false };
         _historyPanel = new DrawnPanel((g, r, p) => _history!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
         _history = new HistoryPage(ReadHistory, _historyPanel.Invalidate, () => HistoryExportRequested?.Invoke());
+        _processesPanel = new DrawnPanel((g, r, p) => _processes!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
+        _processes = new ProcessesPage(_processesPanel.Invalidate);
         _settingsPanel = new DrawnPanel((g, r, p) => Settings!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
         Settings = new SettingsPage(_settingsPanel.Invalidate);
         _settingsPanel.Wheel = Settings.Wheel;
         Controls.Add(_homePage);
         Controls.Add(_fansPage);
         Controls.Add(_historyPanel);
+        Controls.Add(_processesPanel);
         Controls.Add(_settingsPanel);
         Controls.Add(_rail);
         Controls.Add(_alert); // bajo la barra, a todo lo ancho
@@ -164,6 +168,7 @@ internal sealed class MainForm : Form
             // Minimizada no se anima nada.
             if (WindowState == FormWindowState.Minimized) _frames.Stop();
             else if (Visible && _page == Page.Home && !_frames.Enabled) StartFrames();
+            if (_page == Page.Processes && _processes.Open != (WindowState != FormWindowState.Minimized)) SyncProcesses();
         };
     }
 
@@ -259,6 +264,7 @@ internal sealed class MainForm : Form
     {
         if (!Visible) return;
         _stats ??= new SystemStats();
+        _stats.PerProcessGpu = _page == Page.Processes;
         _stats.Sample();
         _home.CpuUse = _stats.CpuUse;
         _home.GpuUse = _stats.GpuUse;
@@ -267,7 +273,26 @@ internal sealed class MainForm : Form
         _home.RamTotalGb = _stats.RamTotalGb;
         if (_page == Page.Home) _hero.DataChanged();
         if (_rail.Visible) _rail.Invalidate();
+        if (_page == Page.Processes && WindowState != FormWindowState.Minimized)
+        {
+            _processes.CpuTotal = _stats.CpuUse;
+            _processes.GpuTotal = _stats.GpuUse;
+            _processes.RamUsedGb = _stats.RamUsedGb;
+            _processes.RamTotalGb = _stats.RamTotalGb;
+            _processes.Tick(_stats.GpuByPid);
+        }
     }
+
+    /// <summary>La pestaña Procesos solo lee con ella visible (y la ventana sin minimizar); si no, suelta todo.</summary>
+    private void SyncProcesses()
+    {
+        bool want = Visible && _page == Page.Processes && WindowState != FormWindowState.Minimized;
+        if (_stats is not null) _stats.PerProcessGpu = want;
+        if (want) _processes.Load(); else _processes.Release();
+    }
+
+    /// <summary>Resumen de la pestaña Procesos para coolant.log (null si no se abrió).</summary>
+    public string? TakeProcessStats() => _processes.TakeStats();
 
     private static void Push(Queue<double> q, double v)
     {
@@ -290,6 +315,7 @@ internal sealed class MainForm : Form
             if (_page == Page.History && !_history.Loaded) _history.Load();
             if (_page == Page.Settings) SettingsOpened?.Invoke();
             _statsTick.Start();
+            SyncProcesses();
             return;
         }
         // Oculta: nada se anima, se sueltan los mapas de bits y los contadores de la GPU.
@@ -297,6 +323,7 @@ internal sealed class MainForm : Form
         _statsTick.Stop();
         _hero.ReleaseCaches();
         _history.Release();
+        SyncProcesses();
         _stats?.Dispose();
         _stats = null;
         _cpuHist.Clear();
@@ -333,8 +360,10 @@ internal sealed class MainForm : Form
         _homePage.Visible = page == Page.Home;
         _fansPage.Visible = page == Page.Fans;
         _historyPanel.Visible = page == Page.History;
+        _processesPanel.Visible = page == Page.Processes;
         _settingsPanel.Visible = page == Page.Settings;
         if (page == Page.History) _history.Load(); else _history.Release();
+        SyncProcesses();
         if (page == Page.Settings && Visible) SettingsOpened?.Invoke();
         if (page == Page.Home && Visible) StartFrames();
         else { _frames.Stop(); _hero.ReleaseCaches(); }
@@ -386,8 +415,8 @@ internal sealed class MainForm : Form
         g.DrawString("coolant", fw, tb, 56, 17);
         float x = 200;
         var tabs = HistorySource is null
-            ? new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans) }
-            : new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans), ("Historial", Page.History) };
+            ? new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans), ("Procesos", Page.Processes) }
+            : new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans), ("Historial", Page.History), ("Procesos", Page.Processes) };
         foreach (var (name, page) in tabs)
         {
             bool on = page == _page;
