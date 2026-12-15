@@ -8,8 +8,9 @@ namespace Coolant.Hardware;
 ///     y baja como mucho 3, para que los picos cortos de la CPU no hagan bombear al ventilador.
 ///     (Recomendación de docs/curvas.md, sección 6.)
 ///   - Solo escribe si el cambio es de 2 puntos o más (menos escrituras WMI).
-///   - Si FanGuard o el vigilante vuelven a automático por temperatura, la curva queda en pausa y se
-///     reanuda sola cuando la CPU y la GPU bajan 10 °C por debajo de sus límites.
+///   - En el límite de temperatura FanGuard pone el 100 % y guarda lo que pide la curva hasta que baja (la curva sigue
+///     calculando). Si FanGuard o el vigilante vuelven a automático, la curva queda en pausa y se reanuda sola cuando
+///     la CPU y la GPU bajan 10 °C por debajo de sus límites.
 ///   - Si falta una temperatura, vuelve a automático (pausa).
 ///   - Con <see cref="HoldSpeed"/> (EC sospechoso de estar colgado, ver EcHangDetector) nunca baja la velocidad ni
 ///     se reanuda desde la pausa: las temperaturas que da el firmware no son fiables.

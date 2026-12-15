@@ -111,7 +111,7 @@ Conclusión: **no hay curvas de referencia para el ANV15-51.** Las tenemos que s
 ## 3. Criterios de diseño
 
 1. **Tramo plano abajo.** 30 % hasta ~55-60 °C de CPU y ~50-55 °C de GPU, para que abrir programas o navegar no acelere los ventiladores.
-2. **Llegar al 100 % antes de los límites de FanGuard**: CPU como muy tarde a 88 °C, GPU a 83 °C. Si aun así se pasan, FanGuard vuelve a automático y la curva se reanuda 10 °C por debajo.
+2. **Llegar al 100 % antes de los límites de FanGuard**: CPU como muy tarde a 88 °C, GPU a 83 °C. Si aun así se pasan, FanGuard pone los ventiladores al 100 % y la curva vuelve 10 °C por debajo (desde la 1.4; antes volvía a automático, ver sección 6.3).
 3. **Las curvas de CPU apenas importan con carga fuerte de CPU**: el procesador va a pasar de 90 °C en ráfagas con cualquier curva. Donde se nota la diferencia es en juego y uso medio, que es donde la GPU manda.
 4. **Cada curva tiene un ruido objetivo en juego** (temperaturas típicas en juego en este chasis: GPU 65-75 °C, CPU 70-85 °C):
    - Silenciosa: ~35-40 % (menos que Equilibrado de fábrica). Pensada para usarla con el perfil Silencioso o Equilibrado, que calientan menos.
@@ -224,7 +224,7 @@ Las dos primeras ya están aplicadas en `FanCurveController` y `TrayContext` (PR
 
 1. **Hecho. Suavizar la subida.** Antes la curva subía de golpe en cuanto subía la temperatura. Con los picos de la CPU, eso hace bombear al ventilador. Propuesta: usar como entrada la media de las últimas 3 lecturas (6 s) para subir, o limitar la subida a +10 puntos por lectura salvo por encima de 80 °C (CPU) / 75 °C (GPU), donde sigue subiendo de golpe por seguridad.
 2. **Hecho. No avisar cada vez que FanGuard vuelve a automático por la CPU** con carga fuerte: va a pasar a menudo y es normal (sección 1). Un aviso la primera vez basta.
-3. **Mantener los límites de FanGuard** (90/85 °C) como están. Pasar el control al firmware por encima de 90 °C es, de hecho, un buen híbrido: a esa temperatura Acer ya pone los ventiladores al máximo.
+3. **Mantener los límites de FanGuard** (90/85 °C) como están. ~~Pasar el control al firmware por encima de 90 °C es un buen híbrido: a esa temperatura Acer ya pone los ventiladores al máximo.~~ **Corregido el 2026-12-15:** el registro 12 (sección 5b) dice que no en Equilibrado: con la CPU a 90-99 °C Acer ponía ~54-56 %, y solo en Rendimiento ~91-99 %. Así que en el límite FanGuard pone ahora manual al 100 % y deja automático solo si esa escritura falla o falta una temperatura (1.4).
 
 ## Fuentes
 

@@ -600,7 +600,7 @@ internal sealed class MainForm : Form
                     g.DrawString(limits, fp, tb, new RectangleF(x, y, areaW, lh + 2));
                     string guard = _fanMode == FanUiMode.Auto
                         ? "En automático manda el firmware."
-                        : "Vigilando: si se pasa, vuelve a automático.";
+                        : "Vigilando: si se pasa, ventiladores al 100 %.";
                     float gh = g.MeasureString(guard, fp, (int)areaW).Height;
                     g.DrawString(guard, fp, mb, new RectangleF(x, y + lh + 10, areaW, gh + 2));
                     bottom = y + lh + 10 + gh;
@@ -690,7 +690,7 @@ internal sealed class MainForm : Form
             px = Pill(g, panel, "Curva", fp, px, mode.Y + 54, _fanMode == FanUiMode.Curve, () => RequestFanMode(FanUiMode.Curve)) + 8;
         string explain = _fanMode switch
         {
-            FanUiMode.Manual => $"Velocidad fija. Si la CPU pasa de {FanGuard.MaxCpuTempManual} °C o la GPU de {FanGuard.MaxGpuTempManual} °C, vuelve a automático.",
+            FanUiMode.Manual => $"Velocidad fija. Si la CPU llega a {FanGuard.MaxCpuTempManual} °C o la GPU a {FanGuard.MaxGpuTempManual} °C, sube al 100 % hasta que bajen 10 °C.",
             FanUiMode.Curve => "La velocidad sigue a la temperatura según la curva. Mismos límites de protección que en manual.",
             _ => "El firmware de Acer decide la velocidad según el perfil.",
         };
@@ -812,7 +812,7 @@ internal sealed class MainForm : Form
             }
         }
 
-        // Zona de protección: desde el límite, manda el firmware (vuelta a automático)
+        // Zona de protección: desde el límite, ventiladores al 100 % (FanGuard)
         var hot = Gfx.Heat(100);
         using (var zone = new SolidBrush(Color.FromArgb(16, hot))) g.FillRectangle(zone, X(limit), a.Y, a.Right - X(limit), a.Height);
         using (var lim = new Pen(Color.FromArgb(180, hot), 1.2f) { DashPattern = [4, 4] }) g.DrawLine(lim, X(limit), a.Y, X(limit), a.Bottom);
@@ -820,7 +820,7 @@ internal sealed class MainForm : Form
         {
             // Abajo de la zona: arriba la tapaban los puntos de la curva (cerca del límite suelen ir al 100 %). Abajo no
             // llega ninguna curva, porque el firmware no baja del 30 %.
-            string l = "Automático";
+            string l = "100 %";
             var lsz = g.MeasureString(l, fax);
             float lx = X(limit) + 6 + lsz.Width <= a.Right ? X(limit) + 6 : X(limit) - 6 - lsz.Width;
             g.DrawString(l, fax, hb, lx, a.Bottom - lsz.Height - 4);
@@ -897,8 +897,8 @@ internal sealed class MainForm : Form
         g.DrawString(FitText(g, help, fs, a.Width - g.MeasureString(readout, fp).Width - 24), fs, mb, card.X + 20, fy);
         int? full = CurveEdit.FullSpeedFrom(pts);
         string note = full is int f && f <= limit
-            ? $"Se guarda como «{CurveEdit.CustomName}» en curvas.json. A partir de {limit} °C manda el firmware."
-            : $"No llega al 100 % antes de {limit} °C; ahí vuelve a automático (protección).";
+            ? $"Se guarda como «{CurveEdit.CustomName}» en curvas.json. A partir de {limit} °C, al 100 % (protección)."
+            : $"No llega al 100 % antes de {limit} °C; ahí sube al 100 % (protección).";
         g.DrawString(FitText(g, note, fs, card.Width - 40), fs, full is int f2 && f2 <= limit ? db : mb, card.X + 20, fy + 26);
     }
 

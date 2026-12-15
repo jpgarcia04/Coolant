@@ -696,8 +696,8 @@ internal sealed class TrayContext : ApplicationContext
             "Los sensores, los perfiles y el límite de carga se adaptan a lo que anuncia el firmware, pero el modo Manual y " +
             "las curvas usan los identificadores de ventilador del ANV15-51. En otros modelos pueden ser otros, y no se sabe " +
             "qué haría el firmware.\n\n" +
-            $"Si lo activas, siguen valiendo las protecciones: vuelta a automático a {FanGuard.MaxCpuTempManual} °C de CPU o " +
-            $"{FanGuard.MaxGpuTempManual} °C de GPU, al salir y si Coolant se cuelga. Si algo va raro, pulsa Automático o cierra Coolant.\n\n" +
+            $"Si lo activas, siguen valiendo las protecciones: ventiladores al 100 % a {FanGuard.MaxCpuTempManual} °C de CPU o " +
+            $"{FanGuard.MaxGpuTempManual} °C de GPU, y vuelta a automático al salir y si Coolant se cuelga. Si algo va raro, pulsa Automático o cierra Coolant.\n\n" +
             "¿Activar el modo Manual y las curvas en este portátil?",
             "Coolant: modelo no probado", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes) return false;
@@ -947,23 +947,47 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         var guard = _fans.CheckTemperatures(s, ecSuspected: _ecHang.Suspected);
-        if (guard != ManualTempCheck.Result.Ok)
+        if (guard is ManualTempCheck.Result.TooHot or ManualTempCheck.Result.Unknown)
         {
-            if (!curve) _form.SetFanManualUi(false);
-            UpdateInterval();
+            // En el límite los ventiladores van al 100 % y siguen en manual; automático solo si el firmware no dejó
+            // ponerlo o si falta una temperatura.
+            bool boosted = guard == ManualTempCheck.Result.TooHot && _fans.AtLimit; // false si el 100 % no se pudo poner
+            if (!_fans.ManualActive)
+            {
+                if (!curve) _form.SetFanManualUi(false);
+                UpdateInterval();
+            }
             string why = guard == ManualTempCheck.Result.TooHot
                 ? $"Temperatura alta (CPU {Fmt(s.CpuTemp)} °C, GPU {Fmt(s.GpuTemp)} °C)"
                 : "El firmware no da la temperatura";
             if (guard == ManualTempCheck.Result.Unknown)
                 FanWatchdog.Log($"coolant: sin temperatura en manual (CPU {Fmt(s.CpuTemp)}, GPU {Fmt(s.GpuTemp)}): vuelta a automático");
-            // Con curva y carga fuerte esto pasa a menudo (la CPU llega a 96-97 °C en ráfagas aunque los
-            // ventiladores vayan al 100 %), así que solo se avisa la primera vez. Ver docs/curvas.md.
+            else
+                FanWatchdog.Log($"coolant: límite de temperatura (CPU {Fmt(s.CpuTemp)}, GPU {Fmt(s.GpuTemp)}): " +
+                                (boosted ? "ventiladores al 100 %" : "no se pudo poner el 100 %, vuelta a automático"));
+            // Con carga fuerte esto pasa a menudo (la CPU llega a 90-99 °C en ráfagas al abrir un juego), así que con
+            // curva solo se avisa la primera vez. Ver docs/curvas.md.
             if (!curve || !_curveAutoNotified)
-                Notify($"{why}: ventiladores en automático." +
-                       (curve ? " La curva sigue cuando baje; no volveré a avisar de esto mientras siga la curva." : ""),
+                Notify(boosted
+                        ? $"{why}: ventiladores al 100 % hasta que la CPU baje de {ManualTempCheck.ReleaseCpuTemp} °C y la GPU de {ManualTempCheck.ReleaseGpuTemp} °C." +
+                          (curve ? " No volveré a avisar de esto mientras siga la curva." : "")
+                        : $"{why}: ventiladores en automático." +
+                          (curve ? " La curva sigue cuando baje; no volveré a avisar de esto mientras siga la curva." : ""),
                     ToolTipIcon.Warning);
             _curveAutoNotified |= curve;
             notified = true;
+        }
+        else if (guard == ManualTempCheck.Result.Cooled)
+        {
+            FanWatchdog.Log($"coolant: bajó del límite (CPU {Fmt(s.CpuTemp)}, GPU {Fmt(s.GpuTemp)}): " +
+                            (_fans.ManualActive ? "vuelve la velocidad de antes" : "no se pudo, vuelta a automático"));
+            if (!_fans.ManualActive)
+            {
+                if (!curve) _form.SetFanManualUi(false);
+                UpdateInterval();
+                Notify("No se pudo volver a la velocidad de antes: ventiladores en automático.", ToolTipIcon.Warning);
+                notified = true;
+            }
         }
 
         switch (_curves.Tick(s))
@@ -980,7 +1004,9 @@ internal sealed class TrayContext : ApplicationContext
                 break;
         }
         if (_curves.Active is not null)
-            _form.SetCurveInfo(_curves.Paused ? "en pausa (automático)" : $"CPU {_curves.CpuPercent} % · GPU {_curves.GpuPercent} %");
+            _form.SetCurveInfo(_curves.Paused ? "en pausa (automático)"
+                : _fans.AtLimit ? "al 100 % (límite de temperatura)"
+                : $"CPU {_curves.CpuPercent} % · GPU {_curves.GpuPercent} %");
 
         // NotifyIcon.Text admite como máximo 63 caracteres
         string tip = _ecHang.Suspected ? "Coolant: el EC parece colgado. Apaga del todo." : $"CPU {Fmt(s.CpuTemp)}°C · GPU {Fmt(s.GpuTemp)}°C · {ProfileName(_lastProfile = s.Profile ?? _lastProfile)}";
@@ -1004,7 +1030,7 @@ internal sealed class TrayContext : ApplicationContext
         if (!_settings.BlackBox) return;
         byte mode = _curves.Active is not null ? (_curves.Paused ? BlackBox.FanCurvePaused : BlackBox.FanCurve)
                   : _fans.ManualActive ? BlackBox.FanManual : BlackBox.FanAuto;
-        int? percent = mode switch
+        int? percent = _fans.AtLimit && mode is BlackBox.FanCurve or BlackBox.FanManual ? 100 : mode switch
         {
             BlackBox.FanCurve => Math.Max(_curves.CpuPercent, _curves.GpuPercent),
             BlackBox.FanManual => _settings.FanPercent,
