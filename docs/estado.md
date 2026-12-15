@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-13 (Coolant 1.3.0 probada en el portátil y publicada).
+Última actualización: 2026-12-15 (revisión de la app y picos de CPU al abrir EA FC).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
@@ -166,6 +166,13 @@ dotnet run -c Release
   - El PR 20 incluye el PR 19 (gota de color), para que JP pruebe un solo instalador. Su opción `TrayHeatIcon` está como fila de Ajustes (llama a `UpdateTrayIcon`), no en el menú.
 - 2026-12-13: **1.3.0 probada por JP en el portátil** con el instalador del artefacto del PR 20 (`e38ffea`), instalado encima de la 1.2.0: `coolant.log` dice "coolant 1.3.0: modelo Nitro ANV15-51"; primera apertura tras instalar 800 ms (no cuenta), segunda **452 ms**; RAM privada 22 MB antes y **42 MB** al terminar la animación en las dos. Frente a la 1.2.0 (411-435 ms, 41-42 MB): RAM igual (cumple +≤3 MB); arranque una sola medida algo por encima, dentro del ruido ya visto (420-510 ms). JP: los enlaces de Acerca de funcionan bien. Sin comprobar todavía: que el navegador abra sin elevar (columna «Elevado»), el cambio de color de la gota al calentar y cada interruptor de Ajustes. JP decidió publicarla.
 
+- 2026-12-15: **revisión de la app (solo lectura) y picos de CPU a 90-97 °C al abrir EA FC** (JP lo notó y le preocupó). Sin cambios de código. Lo que se vio:
+  - La temperatura que enseña Coolant es el sensor `0x01` de `GetGamingSysInfo`, la misma que usa el firmware para sus ventiladores y NitroSense. Sube y baja 15-20 °C en 2 s, así que es la del chip (seguramente el paquete, por PECI) y no un termistor lento. Falta confirmarlo con HWiNFO64 (CPU Package / Core Max, registro a 1 s) frente a la pestaña Historial, que guarda el máximo de cada 10 s.
+  - **No es nuevo.** El registro 12 del 2026-12-08 (`/mnt/project-files/coolant-probe/resultados-escritorio/12-curva-jugar-20261208-161203.csv`, FC en Equilibrado, automático) ya tenía 91, 94, 98, 96 y 99 °C en los dos primeros minutos, con la CPU al 100 % (compilación de shaders), y luego 70-79 °C en partido. Coincide con LaptopMedia en este chasis (96-97 °C con 104 W los primeros 30 s) y con lo que dice Intel (normal; el chip se protege solo a 100 °C). El problema de degradación (Vmin) de los 13.ª/14.ª gen no afecta a los de portátil, según Intel.
+  - **Hueco de diseño encontrado (sin arreglar):** curvas.md (sección 6.3) daba por hecho que a 90 °C Acer pone los ventiladores al máximo. El registro 12 dice que no en Equilibrado: con la CPU a 90-99 °C ponía ~4400-4600 RPM (~54-56 %); solo en Rendimiento subía a ~7200-7800 (91-99 %). Así que en Curva, con todos los preajustes ya al 100 % a 84-88 °C, la vuelta a automático de FanGuard a 90 °C **baja** los ventiladores justo en el pico, y la curva no vuelve hasta CPU <80 °C y GPU <75 °C. Propuesta para JP (necesita su OK y una prueba): en manual o curva, a 90/85 °C poner manual al 100 % (escritura ya probada en el barrido 13) y dejar automático solo si esa escritura falla, falta la temperatura o el EC parece colgado.
+  - Visto también en ese registro: tras pasar de Rendimiento a Equilibrado (16:13:33, hueco de 5 s en el registro) los ventiladores marcaron 0-350 RPM unos 4-6 s con la CPU a 82-84 °C y al 100 %, y luego ~2000 RPM durante 15 s. No se sabe si fue un cambio de perfil o una suspensión corta; si se repite, mirar si cambiar de perfil con carga para los ventiladores un momento.
+  - Otras mejoras apuntadas (por prioridad, ninguna urgente): sacar de `TrayContext` (1191 líneas) la lógica de protección de los ventiladores a una clase con pruebas, como ya se hizo con `ManualTempCheck`; `ScanProcesses` crea ~300 objetos `Process` cada 2 s con la ventana abierta (se podría espaciar); animación a 30 fps con batería; en Historial, decir cuánto duró cada rato por encima de 90 °C para que un pico de segundos no parezca un problema.
+
 ## Pendiente
 
 1. Convivencia con NitroSense: hecho (2026-12-07). Sus servicios no pisan nada, y los fallos de su ventana quedan fuera de alcance por decisión de JP. Más adelante, si JP quiere: comprobar si Coolant funciona igual con los servicios de Acer parados (no desinstalar sin su decisión, AGENTS.md regla 5).
@@ -182,6 +189,7 @@ dotnet run -c Release
 12. **1.2.0: probada (2026-12-09), publicada e instalada en el portátil (2026-12-10).** Hecho.
 13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
 14. **1.3.0: probada (RAM y arranque) y publicada (2026-12-13).** Queda por comprobar en uso normal: Con la ventana cerrada, calentar (jugar) y ver cambiar la gota y las líneas `bandeja:` del log; al abrir la ventana vuelve a la normal; la opción del menú la apaga; RAM y arranque como la 1.2.
+15. Picos de CPU al abrir FC: JP compara HWiNFO64 con Coolant (ver Hecho, 2026-12-15) y decide si FanGuard pasa a manual al 100 % en vez de automático en el límite.
 
 ## Decisiones
 
