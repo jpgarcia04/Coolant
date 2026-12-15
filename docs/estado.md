@@ -4,6 +4,47 @@
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
+## Estado en corto
+
+- **Revisado:** 2026-12-15
+- **En pausa:** no
+- **Versión:** 1.3.0 publicada e instalada; 1.4.0 en camino (PR 21 fusionado, PR 22 abierto).
+
+### Qué cambió
+
+- 2026-12-15: picos de CPU al abrir EA FC y, en la 1.4.0, ventiladores al 100 % en el límite (PR 21).
+- 2026-12-13: 1.3.0 probada y publicada.
+
+### Te toca a JP
+
+- Comparar HWiNFO64 con Coolant en los picos al abrir FC y probar la 1.4.0 (Pendiente 15).
+- Probar en uso normal lo de la 1.3.0, la animación de arranque, el editor de curvas y las
+  sugerencias de perfil (Pendiente 7, 8, 9 y 14).
+- Correr el script 08 de solo lectura (Pendiente 2).
+
+### Espera a un agente
+
+- Nada.
+
+### Bloqueado por
+
+- El editor de curvas espera a aclarar los cuelgues del EC (Pendiente 8).
+
+### Decisiones abiertas
+
+- Firmar el instalador (SignPath Foundation).
+- MCP: aparcado sin fecha.
+
+### Siguiente paso
+
+Probar la 1.4.0 y cerrar lo que falta probar en uso normal.
+
+_Formato común del ecosistema de JP: las mismas secciones, con los mismos títulos, en la página de
+estado de cada repositorio, para que una persona, un agente o DevHQ sepa en un minuto en qué va.
+Quien cambie algo de esto (un PR fusionado, una medida, una reinstalación, una decisión) lo pone al
+día en el mismo PR, con la fecha de «Revisado». Lo que no se sabe se escribe como pregunta, nunca se
+inventa._
+
 ## Hecho
 
 - Investigación de la interfaz WMI de Acer y de qué funciona en el ANV15-51: [viabilidad.md](viabilidad.md). Conclusión: viable. Sensores y perfiles (4, sin Turbo) por el GUID gaming; batería 80 % por `BatteryControl`; control de ventiladores plausible (el kernel Linux lo activa para este modelo).
