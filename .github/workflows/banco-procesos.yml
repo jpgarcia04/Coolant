@@ -37,6 +37,7 @@ jobs:
           Get-Content salida\resultados.md
 
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: banco-procesos
           path: salida

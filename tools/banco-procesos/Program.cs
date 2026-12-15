@@ -108,6 +108,7 @@ static class Banco
                 Out.AppendLine($"- Al volver a Ventiladores (tras recoger basura): {after / 1024.0:F1} MB");
             }
             catch (Exception ex) { Out.AppendLine("\n**Error en la ventana:** " + ex); }
+            form.AllowClose = true; // si no, Coolant solo se oculta (vive en la bandeja)
             form.Close();
         };
         Application.Run(form);
