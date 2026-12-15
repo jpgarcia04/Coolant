@@ -124,12 +124,13 @@ public sealed class AppGrouper
         for (int i = 0; i < procs.Count; i++)
         {
             var p = procs[i];
+            if (p.Pid == 0) continue; // «Proceso inactivo del sistema»: su tiempo de CPU es el tiempo libre, no consumo
             _nextCpu[(p.Pid, p.CreateTime)] = p.CpuTime;
             double cpu = 0;
             if (cpuReady && _prevCpu.TryGetValue((p.Pid, p.CreateTime), out long before) && p.CpuTime >= before)
                 cpu = 100.0 * (p.CpuTime - before) / (elapsed * _cpuCount);
 
-            if (p.Pid is 0 or 4 || p.Session == 0 || HiddenNames.Contains(p.Name) && Root(procs, windows, i) == i)
+            if (p.Pid == 4 || p.Session == 0 || HiddenNames.Contains(p.Name) && Root(procs, windows, i) == i)
             {
                 hiddenCpu += cpu; hiddenBytes += p.PrivateBytes; hiddenCount++;
                 continue;

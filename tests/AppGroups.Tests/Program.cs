@@ -44,6 +44,7 @@ static class T
     {
         var sc = new Scene();
         // Sistema
+        sc.P.Add(new ProcSample(0, 0, "Idle", 0, 0, 0, 0));
         sc.P.Add(new ProcSample(4, 0, "System", 0, 0, 0, 1 * MB));
         sc.P.Add(new ProcSample(140, 4, "Secure System", 0, 0, 0, 56 * MB));
         int svc = sc.Add("services.exe", 4, session: 0);
@@ -113,9 +114,12 @@ static class T
         sc.Cpu(claude + 4, (long)(0.48 * Sec)); // + 2 %
         sc.Cpu(fc, 6 * Sec);                    // 25 %
         sc.Cpu(steam, (long)(0.24 * Sec));      // 1 % de steam.exe cuenta para... su propia fila escondida
+        int idleIdx = sc.P.FindIndex(p => p.Pid == 0);
+        sc.P[idleIdx] = sc.P[idleIdx] with { CpuTime = 20 * Sec }; // 2 s × 12 procesadores sin hacer nada = 83 %
         var gpu = new Dictionary<int, double> { [fc] = 80, [claude] = 3, [claude + 8] = 2 };
         var s2 = sc.Run(g, 2 * Sec, AppSort.Cpu, gpu: gpu);
         Check(s2.CpuReady, "segunda muestra: CPU lista");
+        Check(s2.HiddenCpu < 5, "el proceso inactivo no cuenta como CPU escondida: " + s2.HiddenCpu);
         Check(Math.Abs((Find(s2, "claude.exe")?.Cpu ?? 0) - 12) < 0.01, "CPU de Claude = 12 %: " + Find(s2, "claude.exe")?.Cpu);
         Check(Math.Abs((Find(s2, "fc26.exe")?.Cpu ?? 0) - 25) < 0.01, "CPU del juego = 25 %");
         Check(s2.Apps[0].Key == "fc26.exe" && s2.Apps[1].Key == "claude.exe", "orden por CPU");

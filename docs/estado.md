@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-15 (revisión de la app, picos de CPU al abrir EA FC y 1.4.0 en PR: 100 % en el límite).
+Última actualización: 2026-12-15 (pestaña Procesos en el PR 24, sobre el PR 22).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
@@ -8,16 +8,18 @@ Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué medicio
 
 - **Revisado:** 2026-12-15
 - **En pausa:** no
-- **Versión:** 1.3.0 publicada e instalada; 1.4.0 en camino (PR 21 fusionado, PR 22 abierto).
+- **Versión:** 1.3.0 publicada e instalada; 1.4.0 en camino (PR 21 fusionado; PR 22 y PR 24 abiertos, el 24 lleva dentro el 22).
 
 ### Qué cambió
 
+- 2026-12-15: pestaña Procesos (PR 24): apps que más consumen con las cifras del Administrador de tareas, sin lo de Windows.
 - 2026-12-15: picos de CPU al abrir EA FC y, en la 1.4.0, ventiladores al 100 % en el límite (PR 21).
 - 2026-12-13: 1.3.0 probada y publicada.
 
 ### Te toca a JP
 
 - Comparar HWiNFO64 con Coolant en los picos al abrir FC y probar la 1.4.0 (Pendiente 15).
+- Probar la pestaña Procesos frente al Administrador de tareas (PR 24, Pendiente 16).
 - Probar en uso normal lo de la 1.3.0, la animación de arranque, el editor de curvas y las
   sugerencias de perfil (Pendiente 7, 8, 9 y 14).
 - Correr el script 08 de solo lectura (Pendiente 2).
@@ -221,6 +223,12 @@ dotnet run -c Release
   - `ScanProcesses`: las tablas de procesos para las reglas por app solo se montan cada 10 s; la comprobación de NitroSense abierto sigue en cada lectura. `ProfileAdvisor` ya normaliza el uso de CPU por el tiempo transcurrido, así que el intervalo no cambia sus cálculos.
   - **No hecho a propósito:** sacar la lógica de protección de `TrayContext` a una clase con pruebas. Es reorganizar el código que protege los ventiladores, y con la 1.4.0 aún sin probar en el portátil, mezclarlo multiplica el riesgo. Mejor después de que JP pruebe la 1.4.0. Tampoco lo de los ventiladores a 0 RPM tras cambiar de perfil (registro 12): necesita una prueba en el portátil (cambiar de perfil con carga y ver las RPM), no código.
   - Probado aquí: compila sin avisos; FanCurve 51, FanEditor 28, ProfileAdvisor 27, BlackBox 29.
+- 2026-12-15: **pestaña Procesos (PR 24, sobre el PR 22; 1.4.0, sin probar en el portátil).** Pedida por JP: los ~10 procesos o apps que más consumen, con las cifras reales del Administrador de tareas, pero solo lo relevante (en su captura tachó Administrador de ventanas de escritorio, Windows Modules Installer Worker, Defender, Intel System Usage Report, language_server.exe, Host de servicio: Windows Update y Secure System). Condición dura de JP: si sube mucho la RAM o la CPU, o mete llamadas constantes que puedan romper algo, no entra.
+  - Lectura (`Platform/ProcessTable.cs`): una llamada, `NtQuerySystemInformation(SystemProcessInformation)`, da todos los procesos con padre, sesión, hora de creación, tiempo de CPU y **conjunto de trabajo privado** (la columna «Memoria» del Administrador de tareas). Sin abrir procesos, sin WMI, sin firmware, sin disco ni red. Desplazamientos de la estructura comprobados con phnt (`ntexapi.h`). Para las raíces de cada app (decenas, no 300): `EnumWindows` (ventana visible, sin dueño, no de herramientas, no oculta por DWM) y la ruta con `OpenProcess` de consulta limitada, que se cierra al momento y se guarda mientras el proceso exista. El nombre sale de la descripción del ejecutable (una vez por ejecutable).
+  - Cifras: CPU = tiempo de CPU entre dos lecturas / (tiempo × procesadores lógicos), la fórmula estándar que usa la página Procesos del Administrador de tareas desde 24H2. GPU por proceso: el motor más ocupado de cada proceso, sacado de los mismos contadores «GPU Engine» que la ventana ya lee cada segundo para el Inicio (**cero lecturas nuevas**, solo se agrupan por pid mientras la pestaña está visible). La app suma sus procesos.
+  - Agrupar y filtrar (`Platform/AppGroups.cs`, sin Windows, 47 pruebas en `tests/AppGroups.Tests`): cada proceso sube por sus padres hasta uno con ventana o hasta un padre del escritorio o una consola (explorer, svchost, cmd, pwsh...). Así language_server cuenta para Antigravity, un juego lanzado desde Steam es su fila y un servidor lanzado desde una terminal también. Se esconde: sesión 0 (servicios: Defender, Windows Update, TiWorker, Intel SUR, Secure System), una lista del escritorio de Windows (dwm, ctfmon, SearchHost...), `SystemApps` y lo que esté en la carpeta de Windows sin ventana. Sin ventana y fuera de Windows (Ollama, node) solo sale con ≥2 % de CPU o ≥200 MB, con histéresis. Lo escondido se suma al pie.
+  - Coste: solo con la pestaña visible y la ventana sin minimizar; lee cada 2 s con el temporizador de 1 s que ya existía (sin temporizador nuevo); al salir de la pestaña o cerrar la ventana se libera todo. **Medido en un Windows de GitHub** con la ventana real sin firmware (`tools/banco-procesos`, workflow `banco-procesos.yml`): lectura completa 1,07 ms de mediana (p95 2,1 ms, 155 procesos); pestaña abierta frente a Ventiladores **+0,19 % de CPU y +2,6 MB**; al salir quedan ~2 MB (código ya cargado, no crece). En el portátil, con ~300 procesos, se espera ~2 ms por lectura. `coolant.log` apunta al abrirla «procesos: pestaña abierta: …» y cada 5 min «procesos: N lecturas, media, máx».
+  - No hecho a propósito: iconos de las apps (cuestan identificadores GDI y RAM; van monogramas de color), «Finalizar tarea» (es una escritura sobre otros procesos) y conmutador para ver también lo de Windows.
 
 ## Pendiente
 
@@ -239,6 +247,7 @@ dotnet run -c Release
 13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
 14. **1.3.0: probada (RAM y arranque) y publicada (2026-12-13).** Queda por comprobar en uso normal: Con la ventana cerrada, calentar (jugar) y ver cambiar la gota y las líneas `bandeja:` del log; al abrir la ventana vuelve a la normal; la opción del menú la apaga; RAM y arranque como la 1.2.
 15. **1.4.0 en main sin probar en el portátil** (PR 21 y el de mejoras). Antes de la etiqueta v1.4.0: plan de pruebas del PR 21 (100 % en el límite), Historial con la línea de ratos ≥90 °C, Inicio a 30 fps desenchufado, sugerencias de perfil siguen saliendo, RAM y arranque como la 1.3. Opcional: comparar HWiNFO64 con Coolant al abrir FC.
+16. **Pestaña Procesos (PR 24): probar en el portátil.** Comparar con el Administrador de tareas a la vez (CPU, Memoria y GPU por app, jugando y en reposo); que no salga nada de lo tachado; mirar `procesos:` en `coolant.log` (lectura ≤5 ms, RAM +≤3 MB) y que el % de CPU de Coolant con la pestaña abierta no suba más de ~0,5 puntos.
 
 ## Decisiones
 
