@@ -35,6 +35,8 @@ jobs:
           if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "El banco no terminó en 10 min" }
           Get-Content salida\resultados.md | Add-Content $env:GITHUB_STEP_SUMMARY
           Get-Content salida\resultados.md
+          # Las capturas también en el registro (base64), para quien no pueda bajar artefactos.
+          foreach ($f in Get-ChildItem salida\*.png) { "PNG $($f.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)))" }
 
       - uses: actions/upload-artifact@v6
         if: always()
