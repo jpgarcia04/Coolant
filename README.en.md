@@ -48,7 +48,7 @@ Coolant talks to the laptop through **the same Acer WMI functions NitroSense use
 - **Fans in Auto, Manual or Curve mode.**
   - Manual: fixed speed from 30 to 100 %.
   - Curve: each fan follows its own temperature (CPU and GPU separately). Three presets (Quiet, Balanced, Aggressive) and a **drag-and-drop editor** to make your own, with the live operating point.
-  - **Protection always on:** in Manual or Curve mode, if the CPU reaches 90 °C or the GPU 85 °C, or if Coolant can no longer read the temperatures, the firmware takes over again. On exit, sign-out or sleep, the fans go back to auto.
+  - **Protection always on:** in Manual or Curve mode, if the CPU reaches 90 °C or the GPU 85 °C, the fans go to 100 % until they cool down by 10 °C; if Coolant can no longer read the temperatures, the firmware takes over again. On exit, sign-out or sleep, the fans go back to auto.
 - **Watchdog.** While the fans are in manual or curve mode, a separate process watches Coolant. If Coolant crashes or stops responding, it puts the fans back to auto within about 15 s.
 - **80 % / 100 % charge limit.** One click, or the global shortcut **Ctrl+Alt+Shift+B**, to switch between protecting the battery at home and charging it fully before you leave.
 - **NitroSense key.** Optional: the dedicated key on the keyboard opens Coolant instead of NitroSense. Turn it off and it opens NitroSense again.

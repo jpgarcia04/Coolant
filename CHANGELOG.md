@@ -2,6 +2,12 @@
 
 Los cambios importantes de cada versión de Coolant, de la más nueva a la más antigua. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones, [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.4.0] - sin publicar
+
+### Seguridad
+
+- **En el límite de temperatura, ventiladores al 100 %.** En Manual o con curva, si la CPU llega a 90 °C o la GPU a 85 °C, los ventiladores suben al 100 % y se quedan así hasta que la CPU baja de 80 °C y la GPU de 75 °C; después vuelven a la velocidad de antes (o a lo que pida la curva). Antes volvían a automático, pero en Equilibrado el firmware de Acer los deja en ~54 % a esas temperaturas, así que la protección los bajaba justo en el pico. Si el firmware no deja poner el 100 %, o falta una temperatura, siguen volviendo a automático como antes.
+
 ## [1.3.0] - 2026-12-13
 
 ### Añadido

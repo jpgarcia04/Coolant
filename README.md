@@ -46,7 +46,7 @@ Coolant habla con el portátil por **las mismas funciones WMI de Acer que usa Ni
 - **Ventiladores en Automático, Manual o Curva.**
   - Manual: velocidad fija del 30 al 100 %.
   - Curva: cada ventilador sigue su propia temperatura (CPU y GPU por separado). Tres preajustes (Silenciosa, Equilibrada, Agresiva) y un **editor arrastrable** para crear la tuya, con el punto de trabajo en vivo.
-  - **Protección siempre activa:** en Manual o con curva, si la CPU llega a 90 °C o la GPU a 85 °C, o si Coolant deja de poder leer las temperaturas, el firmware vuelve a tomar el control. Al salir, al cerrar sesión o al suspender, los ventiladores vuelven a automático.
+  - **Protección siempre activa:** en Manual o con curva, si la CPU llega a 90 °C o la GPU a 85 °C, los ventiladores suben al 100 % hasta que bajen 10 °C; si Coolant deja de poder leer las temperaturas, el firmware vuelve a tomar el control. Al salir, al cerrar sesión o al suspender, los ventiladores vuelven a automático.
 - **Vigilante.** Mientras los ventiladores están en manual o con curva, un proceso aparte vigila a Coolant. Si Coolant se cierra de golpe o deja de responder, en unos 15 s devuelve los ventiladores a automático.
 - **Límite de carga 80 % / 100 %.** Un clic, o el atajo global **Ctrl+Alt+Mayús+B**, para alternar entre cuidar la batería en casa y cargarla entera antes de salir.
 - **Tecla NitroSense.** Opcional: la tecla dedicada del teclado abre Coolant en lugar de NitroSense. Al desactivarlo, vuelve a abrir NitroSense.

@@ -9,7 +9,7 @@ public sealed class TrayHeat
 {
     public enum Level { Normal, Warm, Hot, Critical, Alert }
 
-    // Umbrales de subida (Templada, Caliente, Muy caliente). FanGuard vuelve a automático a 90 °C (CPU) y 85 °C (GPU),
+    // Umbrales de subida (Templada, Caliente, Muy caliente). FanGuard pone los ventiladores al 100 % a 90 °C (CPU) y 85 °C (GPU),
     // así que la última franja avisa justo antes.
     private static readonly int[] CpuUp = [70, 80, 87];
     private static readonly int[] GpuUp = [65, 75, 82];

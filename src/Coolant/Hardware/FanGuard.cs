@@ -6,8 +6,10 @@ namespace Coolant.Hardware;
 /// <summary>
 /// Garantiza que los ventiladores vuelven a automático:
 ///   - al salir de la app (normal, por excepción no controlada o al cerrar sesión / apagar);
-///   - si en modo manual la CPU o la GPU superan un límite de temperatura;
-///   - si en modo manual el firmware deja de dar una temperatura (sin ella no se puede vigilar).
+///   - si en modo manual el firmware deja de dar una temperatura (sin ella no se puede vigilar);
+///   - si en el límite de temperatura no se pueden poner los ventiladores al 100 %.
+/// En el límite (CPU 90 °C o GPU 85 °C) los pone al 100 % en manual, no en automático: en Equilibrado, automático
+/// es ~54 % a esas temperaturas (ver <see cref="ManualTempCheck"/>). Al bajar, vuelve a la velocidad que había.
 /// Si se mata el proceso (Administrador de tareas) no corre código de Coolant: eso lo cubre FanWatchdog,
 /// un proceso aparte que se lanza al pasar a manual.
 /// </summary>
@@ -20,8 +22,13 @@ public sealed class FanGuard : IDisposable
     private readonly ManualTempCheck _tempCheck = new();
     private int _restored;
     private int _autoReads;
+    // Última velocidad pedida (manual o curva), para volver a ella al bajar del límite. -1 = no se sabe (AdoptManual).
+    private int _cpuPercent = -1, _gpuPercent = -1;
 
     public bool ManualActive { get; private set; }
+
+    /// <summary>En el límite de temperatura: los ventiladores van al 100 % y las velocidades nuevas esperan a que baje.</summary>
+    public bool AtLimit => ManualActive && _tempCheck.AtLimit;
 
     public FanGuard(AcerWmi wmi)
     {
@@ -39,6 +46,8 @@ public sealed class FanGuard : IDisposable
         bool ok = _wmi.SetFanMode(FanMode.Manual) && _wmi.SetFanSpeeds(cpuPercent, gpuPercent);
         if (!ok) { RestoreAuto(); return false; }
         ManualActive = true;
+        _tempCheck.Reset();
+        (_cpuPercent, _gpuPercent) = (cpuPercent, gpuPercent);
         Interlocked.Exchange(ref _restored, 0);
         FanWatchdog.EnsureRunning(); // por si Coolant muere sin poder volver a auto
         return true;
@@ -51,17 +60,30 @@ public sealed class FanGuard : IDisposable
     public void AdoptManual()
     {
         ManualActive = true;
+        _tempCheck.Reset();
+        (_cpuPercent, _gpuPercent) = (-1, -1);
         Interlocked.Exchange(ref _restored, 0);
         FanWatchdog.EnsureRunning();
     }
 
     public bool SetSpeed(int percent) => SetSpeeds(percent, percent);
 
+    /// <summary>
+    /// En el límite de temperatura no escribe: apunta la velocidad y la pone al bajar del límite (los ventiladores siguen
+    /// al 100 %). Devuelve true, porque la petición queda aceptada.
+    /// </summary>
     public bool SetSpeeds(int cpuPercent, int gpuPercent)
     {
         if (!ManualActive) return false;
         FanWatchdog.EnsureRunning(); // si se cerró por inactividad o lo mataron, se relanza
-        return _wmi.SetFanSpeeds(cpuPercent, gpuPercent);
+        if (_tempCheck.AtLimit)
+        {
+            (_cpuPercent, _gpuPercent) = (cpuPercent, gpuPercent);
+            return true;
+        }
+        if (!_wmi.SetFanSpeeds(cpuPercent, gpuPercent)) return false;
+        (_cpuPercent, _gpuPercent) = (cpuPercent, gpuPercent);
+        return true;
     }
 
     /// <summary>
@@ -79,6 +101,7 @@ public sealed class FanGuard : IDisposable
         if (++_autoReads < 2) return false;
         _autoReads = 0;
         ManualActive = false;
+        _tempCheck.Reset();
         return true;
     }
 
@@ -87,13 +110,14 @@ public sealed class FanGuard : IDisposable
         bool ok;
         try { ok = _wmi.SetFanMode(FanMode.Auto); }
         catch (Exception ex) { FanWatchdog.LogError("ventiladores: no se pudo volver a automático", ex); ok = false; }
-        if (ok) ManualActive = false;
+        if (ok) { ManualActive = false; _tempCheck.Reset(); }
         return ok;
     }
 
     /// <summary>
-    /// Llamar en cada lectura. Si en manual hay que volver a automático (temperatura alta, o el firmware no da una
-    /// temperatura; ver <see cref="ManualTempCheck"/>), lo hace y devuelve el motivo.
+    /// Llamar en cada lectura, en manual o curva (ver <see cref="ManualTempCheck"/>): al llegar al límite pone los
+    /// ventiladores al 100 % y, si el firmware no deja, vuelve a automático; al bajar del límite vuelve a la velocidad
+    /// pedida; sin temperatura, a automático. Tras TooHot, <see cref="AtLimit"/> dice si el 100 % se puso.
     /// </summary>
     public ManualTempCheck.Result CheckTemperatures(SensorSnapshot s, bool ecSuspected = false)
     {
@@ -103,8 +127,37 @@ public sealed class FanGuard : IDisposable
             return ManualTempCheck.Result.Ok;
         }
         var result = _tempCheck.Check(s.CpuTemp, s.GpuTemp, ecSuspected);
-        if (result != ManualTempCheck.Result.Ok) RestoreAuto();
+        switch (result)
+        {
+            case ManualTempCheck.Result.TooHot:
+                if (!TrySetSpeeds(100, 100, "poner los ventiladores al 100 % en el límite"))
+                {
+                    _tempCheck.Reset(); // si tampoco vuelve a automático, la siguiente lectura lo intenta otra vez
+                    RestoreAuto();
+                }
+                break;
+            case ManualTempCheck.Result.Cooled:
+                // Sin velocidad conocida (manual heredado al arrancar) se queda al 100 %: es el lado seguro.
+                if (_cpuPercent >= 0 && !TrySetSpeeds(_cpuPercent, _gpuPercent, "volver a la velocidad de antes del límite"))
+                    RestoreAuto();
+                break;
+            case ManualTempCheck.Result.Unknown:
+                RestoreAuto();
+                break;
+        }
         return result;
+    }
+
+    private bool TrySetSpeeds(int cpuPercent, int gpuPercent, string what)
+    {
+        try
+        {
+            FanWatchdog.EnsureRunning();
+            if (_wmi.SetFanSpeeds(cpuPercent, gpuPercent)) return true;
+            FanWatchdog.Log($"ventiladores: el firmware no dejó {what}");
+        }
+        catch (Exception ex) { FanWatchdog.LogError($"ventiladores: no se pudo {what}", ex); }
+        return false;
     }
 
     private void OnExit(object? sender, EventArgs e)

@@ -123,9 +123,32 @@ static class T
         // ── Límites del modo manual (ManualTempCheck) ──────────────
         var g = new ManualTempCheck();
         Check(g.Check(89, 84, false) == ManualTempCheck.Result.Ok, "89/84 °C: bien");
-        Check(g.Check(90, 40, false) == ManualTempCheck.Result.TooHot, "CPU a 90 °C: automático");
-        Check(g.Check(50, 85, false) == ManualTempCheck.Result.TooHot, "GPU a 85 °C: automático");
+        Check(g.Check(90, 40, false) == ManualTempCheck.Result.TooHot && g.AtLimit, "CPU a 90 °C: al 100 %");
+        Check(g.Check(95, 40, false) == ManualTempCheck.Result.Hold, "sigue caliente: se queda al 100 % (sin volver a escribir)");
+        Check(g.Check(85, 40, false) == ManualTempCheck.Result.Hold, "a 85 °C aún no baja (tiene que bajar de 80)");
+        Check(g.Check(80, 40, false) == ManualTempCheck.Result.Hold, "a 80 °C tampoco");
+        Check(g.Check(79, 80, false) == ManualTempCheck.Result.Hold, "CPU fresca pero GPU a 80 °C: sigue (la GPU tiene que bajar de 75)");
+        Check(g.Check(79, 74, false) == ManualTempCheck.Result.Cooled && !g.AtLimit, "CPU <80 y GPU <75: vuelve la velocidad de antes");
+        Check(g.Check(79, 74, false) == ManualTempCheck.Result.Ok, "y después, normal");
+        Check(g.Check(91, 40, false) == ManualTempCheck.Result.TooHot, "otro pico: al 100 % otra vez");
+        g = new ManualTempCheck();
+        Check(g.Check(50, 85, false) == ManualTempCheck.Result.TooHot, "GPU a 85 °C: al 100 %");
+        g = new ManualTempCheck();
         Check(g.Check(null, 85, false) == ManualTempCheck.Result.TooHot, "una temperatura alta manda aunque falte la otra");
+        g = new ManualTempCheck();
+        g.Check(92, 50, false);
+        Check(g.Check(null, 50, false) == ManualTempCheck.Result.Hold && g.AtLimit, "en el límite, una lectura sin temperatura: se queda al 100 %");
+        Check(g.Check(null, 50, false) == ManualTempCheck.Result.Unknown && !g.AtLimit, "dos seguidas: automático (sin temperatura no se vigila)");
+        g = new ManualTempCheck();
+        g.Check(92, 50, false);
+        Check(g.Check(60, 50, true) == ManualTempCheck.Result.Hold, "con el EC sospechoso no se sale del 100 % (el fresco no es fiable)");
+        Check(g.Check(null, null, true) == ManualTempCheck.Result.Hold, "ni sin temperatura con el EC sospechoso");
+        Check(g.Check(60, 50, false) == ManualTempCheck.Result.Cooled, "cuando el EC vuelve a ser fiable, sí");
+        g = new ManualTempCheck();
+        g.Check(92, 50, false);
+        g.Reset();
+        Check(!g.AtLimit && g.Check(92, 50, false) == ManualTempCheck.Result.TooHot,
+            "Reset (al salir de manual o si falló el 100 %) hace que la siguiente lectura caliente lo intente otra vez");
         g = new ManualTempCheck();
         Check(g.Check(null, 50, false) == ManualTempCheck.Result.Ok, "una lectura sin temperatura: aún no (puede ser un fallo puntual)");
         Check(g.Check(60, null, false) == ManualTempCheck.Result.Unknown, "dos seguidas: automático (antes contaba como 0 °C)");
