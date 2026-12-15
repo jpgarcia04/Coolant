@@ -46,8 +46,10 @@ internal sealed class MainForm : Form
     // y así caben los medidores y los módulos (monitor vertical). El aviso del EC va en una franja aparte.
     private const int RailMinWidth = 1300;
     private readonly Panel _homePage;
-    // 15 ms ≈ 60 fps (como la animación de arranque, medida a 60 fps). Antes 33 ms (~30 fps); el movimiento va por tiempo (dt), no por fotograma.
-    private readonly System.Windows.Forms.Timer _frames = new() { Interval = 15 };
+    // 15 ms ≈ 60 fps (como la animación de arranque, medida a 60 fps); con batería, 33 ms (~30 fps: la mitad de CPU,
+    // ~1,2 % frente a ~2,5 % medido). El movimiento va por tiempo (dt), no por fotograma, así que solo cambia la suavidad.
+    private const int FrameMs = 15, BatteryFrameMs = 33;
+    private readonly System.Windows.Forms.Timer _frames = new() { Interval = FrameMs };
     private readonly System.Windows.Forms.Timer _speedDebounce = new() { Interval = 300 };
     // Uso de CPU/GPU y RAM una vez por segundo, como el Administrador de tareas (solo Windows, sin WMI). Las
     // temperaturas y RPM siguen llegando cada 2 s de TrayContext: el firmware no se consulta más.
@@ -137,9 +139,9 @@ internal sealed class MainForm : Form
         {
             double now = _clock.Elapsed.TotalSeconds, raw = now - _lastFrame, dt = Math.Min(.1, raw);
             _lastFrame = now;
-            // Fluidez, para coolant.log: un hueco de más de 50 ms entre fotogramas (3 seguidos perdidos) se ve como tirón.
+            // Fluidez, para coolant.log: un hueco de 3 fotogramas seguidos perdidos (50 ms a 60 fps, 104 ms a 30) es un tirón.
             _frameCount++;
-            if (raw > .05) _slowFrames++;
+            if (raw > (_frames.Interval * 3 + 5) / 1000.0) _slowFrames++;
             _worstFrame = Math.Max(_worstFrame, raw);
             _hero.Animate(dt);
         };
@@ -148,7 +150,12 @@ internal sealed class MainForm : Form
             _speedDebounce.Stop();
             if (_fanMode == FanUiMode.Manual) FanRequested?.Invoke(true, _manualPercent);
         };
-        _statsTick.Tick += (_, _) => SampleStats();
+        _statsTick.Tick += (_, _) =>
+        {
+            SampleStats();
+            int fi = FrameInterval(); // al enchufar o desenchufar
+            if (_frames.Interval != fi) _frames.Interval = fi;
+        };
         VisibleChanged += (_, _) => OnVisibilityChanged();
         Resize += (_, _) =>
         {
@@ -296,8 +303,12 @@ internal sealed class MainForm : Form
         _gpuHist.Clear();
     }
 
+    private static int FrameInterval() =>
+        SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline ? BatteryFrameMs : FrameMs;
+
     private void StartFrames()
     {
+        _frames.Interval = FrameInterval();
         _lastFrame = _clock.Elapsed.TotalSeconds;
         _frames.Start();
     }
@@ -309,7 +320,7 @@ internal sealed class MainForm : Form
     public string? TakeFrameStats()
     {
         if (_frameCount == 0) return null;
-        string s = $"ventana: {_frameCount} fotogramas en el Inicio, {_slowFrames} tirones (>50 ms), peor {_worstFrame * 1000:F0} ms";
+        string s = $"ventana: {_frameCount} fotogramas en el Inicio, {_slowFrames} tirones (3 fotogramas perdidos), peor {_worstFrame * 1000:F0} ms";
         _frameCount = _slowFrames = 0;
         _worstFrame = 0;
         return s;

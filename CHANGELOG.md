@@ -8,6 +8,15 @@ Los cambios importantes de cada versión de Coolant, de la más nueva a la más 
 
 - **En el límite de temperatura, ventiladores al 100 %.** En Manual o con curva, si la CPU llega a 90 °C o la GPU a 85 °C, los ventiladores suben al 100 % y se quedan así hasta que la CPU baja de 80 °C y la GPU de 75 °C; después vuelven a la velocidad de antes (o a lo que pida la curva). Antes volvían a automático, pero en Equilibrado el firmware de Acer los deja en ~54 % a esas temperaturas, así que la protección los bajaba justo en el pico. Si el firmware no deja poner el 100 %, o falta una temperatura, siguen volviendo a automático como antes.
 
+### Añadido
+
+- **Historial: cuánto duraron los picos.** El resumen de arriba dice cuántos ratos pasó la CPU de 90 °C en el rango y cuánto duró el más largo (por ejemplo, "≥90 °C: 2 ratos, el más largo ≤20 s"). Unos segundos a 90-99 °C al abrir un juego es el turbo del procesador; minutos seguidos ya no.
+
+### Cambiado
+
+- **Con batería, el Inicio se anima a 30 fps** en vez de 60: la mitad de CPU, mismo movimiento (un poco menos suave). Vuelve a 60 al enchufar.
+- **Sugerencias de perfil: las reglas por app se miran cada 10 s** en vez de en cada lectura (cada 2 s con la ventana abierta). La detección de NitroSense abierto sigue en cada lectura.
+
 ## [1.3.0] - 2026-12-13
 
 ### Añadido
