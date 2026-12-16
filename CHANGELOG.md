@@ -11,10 +11,16 @@ Los cambios importantes de cada versión de Coolant, de la más nueva a la más 
 ### Añadido
 
 - **Pestaña Procesos.** Las apps que más consumen ahora mismo (hasta 15), con las cifras del Administrador de tareas: CPU, memoria (conjunto de trabajo privado, la columna «Memoria») y GPU. Cada app suma sus procesos, como «Claude (13)», y los de ayuda cuentan para su app. No salen los procesos de Windows ni los servicios (Defender, Windows Update, Administrador de ventanas de escritorio, Secure System...); lo que se esconde se suma en una línea al pie para que las cuentas cuadren. Lo que va en segundo plano sin ventana (Ollama, un servidor de desarrollo) solo sale si consume de verdad. Se ordena por CPU, Memoria o GPU con un clic en la cabecera. Solo lee mientras la pestaña está a la vista (cada 2 s, una llamada a Windows); en otra pestaña o con la ventana cerrada no gasta nada. No toca el firmware ni WMI.
+- **Tarjeta «Apps» en el Inicio.** Si la ventana es alta (por ejemplo, en un monitor vertical), bajo los módulos salen las apps que más consumen (de 4 a 8 filas, según el alto), con los mismos datos que la pestaña Procesos. Con la ventana baja no sale y no se lee nada.
+- **Quién calienta el portátil.** Con la CPU a 75 °C o más, o la GPU a 70 °C o más, Procesos y la tarjeta del Inicio marcan la app que más la está usando ("Calentando: FC 26 · GPU 85 % → 74 °C"). Con las temperaturas que Coolant ya lee: ninguna consulta nueva al firmware.
+- **Aviso de fugas, solo si hay un problema.** Si la memoria o los identificadores de una app crecen sin parar durante 10 minutos (y bastante: +300 MB o +20 000 identificadores), su fila lo marca con ▲. Los servicios de Acer y wlanext.exe se vigilan aunque estén escondidos: si un servicio de Acer pasa de 100 000 identificadores o wlanext.exe de 1 GB, sale una línea de aviso. Si todo va bien, no se ve nada.
 - **Historial: cuánto duraron los picos.** El resumen de arriba dice cuántos ratos pasó la CPU de 90 °C en el rango y cuánto duró el más largo (por ejemplo, "≥90 °C: 2 ratos, el más largo ≤20 s"). Unos segundos a 90-99 °C al abrir un juego es el turbo del procesador; minutos seguidos ya no.
 
 ### Cambiado
 
+- **Barra de título oscura**, del mismo color que la barra de Coolant (Windows 11; en Windows 10, oscura).
+- **El icono lleva la turbina en todos los tamaños.** Antes, por debajo de 32 px (barra de título, bandeja y barra de tareas a escala 100 %) se dibujaba solo la gota, y no se parecía al del menú Inicio.
+- **La leyenda de los medidores pasa a un «?»** arriba a la derecha del Inicio: al pasar el ratón explica qué es cada arco, la marca del límite y la gota.
 - **Con batería, el Inicio se anima a 30 fps** en vez de 60: la mitad de CPU, mismo movimiento (un poco menos suave). Vuelve a 60 al enchufar.
 - **Sugerencias de perfil: las reglas por app se miran cada 10 s** en vez de en cada lectura (cada 2 s con la ventana abierta). La detección de NitroSense abierto sigue en cada lectura.
 
