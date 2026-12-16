@@ -65,7 +65,8 @@ internal sealed unsafe class ProcessTable : IDisposable
                 Session: *(int*)(p + 0x64),
                 CreateTime: create,
                 CpuTime: *(long*)(p + 0x28) + *(long*)(p + 0x30),
-                PrivateBytes: *(long*)(p + 0x08)));
+                PrivateBytes: *(long*)(p + 0x08),
+                Handles: *(int*)(p + 0x60)));
             if (next == 0) break;
             p += next;
         }
@@ -156,7 +157,7 @@ internal sealed unsafe class ProcessTable : IDisposable
 
     // Diseño de SYSTEM_PROCESS_INFORMATION en x64 (el mismo desde Vista): 0x00 NextEntryOffset, 0x08
     // WorkingSetPrivateSize, 0x20 CreateTime, 0x28 UserTime, 0x30 KernelTime, 0x38 ImageName (UNICODE_STRING: Length
-    // en 0x38, Buffer en 0x40), 0x50 UniqueProcessId, 0x58 InheritedFromUniqueProcessId, 0x64 SessionId.
+    // en 0x38, Buffer en 0x40), 0x50 UniqueProcessId, 0x58 InheritedFromUniqueProcessId, 0x60 HandleCount, 0x64 SessionId.
     // Coolant solo se publica para win-x64 (installer/coolant.iss y el workflow).
     private const int SystemProcessInformation = 5;
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);

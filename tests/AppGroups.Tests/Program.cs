@@ -151,6 +151,53 @@ static class T
 
         Check(AppGrouper.Pretty("brave.exe") == "Brave", "nombre por defecto sin .exe");
 
+        // Vigilados: Acer y wlanext salen aunque estén escondidos (sesión 0)
+        var wsc = new Scene();
+        int svcs = wsc.Add("services.exe", 4, session: 0);
+        wsc.P.Add(new ProcSample(5000, svcs, "AcerSystemCentralService.exe", 0, 1, 0, 40 * MB, 1_500_000));
+        wsc.P.Add(new ProcSample(5004, svcs, "wlanext.exe", 0, 1, 0, 7000 * MB, 900));
+        var ws = wsc.Run(new AppGrouper(12, @"C:\Windows"), 0);
+        Check(ws.Watched?.Any(w => w.Name == "AcerSystemCentralService.exe" && w.Handles == 1_500_000) == true, "vigilado: servicio de Acer con sus identificadores");
+        Check(ws.Watched?.Any(w => w.Name == "wlanext.exe" && w.PrivateBytes == 7000 * MB) == true, "vigilado: wlanext con su RAM");
+        Check(Find(ws, "wlanext.exe") is null, "los vigilados siguen escondidos de la lista");
+
+        // Fugas: crecer sin parar ≥5 min y bastante
+        var lw = new LeakWatch();
+        for (int t = 0; t <= 600; t += 2) lw.Update(t, new[] { ("leak.exe", (300 + t) * MB, 1000L), ("flat.exe", 500 * MB + (t % 60) * MB, 1000L) });
+        Check(lw.Leaks.ContainsKey("leak.exe") && lw.Leaks["leak.exe"].GrowthBytes == 600 * MB, "fuga: +600 MB en 10 min");
+        Check(!lw.Leaks.ContainsKey("flat.exe"), "sube y baja: no es fuga");
+        var lw2 = new LeakWatch();
+        for (int t = 0; t <= 540; t += 2) lw2.Update(t, new[] { ("x.exe", (300 + t * 3) * MB, 0L) });
+        Check(lw2.Leaks.Count == 0, "9 min creciendo (cargar pestañas, un juego): aún no avisa (sin ruido)");
+        var lw3 = new LeakWatch();
+        for (int t = 0; t <= 600; t += 2) lw3.Update(t, new[] { ("small.exe", (100 + t / 5) * MB, 0L) });
+        Check(lw3.Leaks.Count == 0, "crece poco (+120 MB en 10 min): no avisa");
+        var lw4 = new LeakWatch();
+        for (int t = 0; t <= 600; t += 2) lw4.Update(t, new[] { ("watch:acer.exe", 40 * MB, 10_000L + t * 100) });
+        Check(lw4.Leaks.ContainsKey("watch:acer.exe") && lw4.Leaks["watch:acer.exe"].GrowthHandles >= 20_000, "fuga de identificadores");
+        var lw5 = new LeakWatch();
+        for (int t = 0; t <= 600; t += 2) lw5.Update(t, new[] { ("game.exe", (t < 500 ? 1000 + t * 3 : 400) * MB, 0L) });
+        Check(!lw5.Leaks.ContainsKey("game.exe"), "crece y luego libera de golpe: no es fuga");
+        lw.Update(2000, Array.Empty<(string, long, long)>());
+        Check(lw.Leaks.Count == 0, "lo que desaparece se olvida");
+
+        // Quién calienta
+        var hc = new HeatCulprit();
+        var apps = new List<AppGroup>
+        {
+            new("fc26.exe", "FC 26", 1, 30, 4000 * MB, 85, true),
+            new("brave.exe", "Brave", 12, 12, 800 * MB, 3, true),
+        };
+        Check(hc.Update(apps, 60, 60) is null, "frío: nadie calienta");
+        var cul = hc.Update(apps, 80, 74);
+        Check(cul is { Key: "fc26.exe", Gpu: true }, "GPU caliente: el juego, por GPU");
+        Check(hc.Update(apps, 80, 67) is { Gpu: true }, "histéresis: a 67 °C sigue (se apaga a <65)");
+        Check(hc.Update(apps, 80, 60) is { Key: "fc26.exe", Gpu: false }, "GPU fresca y CPU caliente: el que más CPU usa");
+        Check(hc.Update(apps, 72, 0) is { Gpu: false }, "GPU en reposo (0 °C) no cuenta; CPU 72 sigue por histéresis");
+        Check(hc.Update(apps, 65, 0) is null, "todo fresco: se apaga");
+        Check(new HeatCulprit().Update(new List<AppGroup> { new("a", "A", 1, 3, MB, null, true) }, 90, null) is null,
+            "caliente pero ninguna app usa ≥8 % de CPU: no se señala a nadie");
+
         Console.WriteLine(fails == 0 ? "\nTodo bien." : $"\n{fails} fallos.");
         Environment.Exit(fails == 0 ? 0 : 1);
     }

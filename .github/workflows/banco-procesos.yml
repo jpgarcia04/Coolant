@@ -10,6 +10,9 @@ on:
       - 'src/Coolant/Platform/AppGroups.cs'
       - 'src/Coolant/Platform/ProcessTable.cs'
       - 'src/Coolant/Platform/SystemStats.cs'
+      - 'src/Coolant/Platform/AppInsights.cs'
+      - 'src/Coolant/UI/HomeHero.cs'
+      - 'src/Coolant/MainForm.cs'
       - 'tools/banco-procesos/**'
       - '.github/workflows/banco-procesos.yml'
   workflow_dispatch:

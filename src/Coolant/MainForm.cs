@@ -36,7 +36,8 @@ internal sealed class MainForm : Form
     private readonly bool _batterySupported;
     private readonly HomeState _home = new();
     private readonly HeroView _hero;
-    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert, _historyPanel, _processesPanel, _settingsPanel;
+    private readonly DrawnPanel _bar, _rail, _modules, _appsCard, _fansPage, _alert, _historyPanel, _processesPanel, _settingsPanel;
+    private int _appsRows; // filas de la tarjeta «Apps» del Inicio (0 = no cabe: ventana baja)
     // Historial (caja negra): los datos solo se leen al abrir la pestaña y se sueltan al salir de ella.
     private readonly HistoryPage _history;
     private readonly ProcessesPage _processes;
@@ -119,13 +120,18 @@ internal sealed class MainForm : Form
         _modules = new DrawnPanel(DrawModules) { Dock = DockStyle.Bottom, Height = P(214) };
         _hero = new HeroView(_home) { Dock = DockStyle.Fill };
         _homePage = new Panel { Dock = DockStyle.Fill, BackColor = Gfx.Bg };
+        _appsCard = new DrawnPanel((g, r, p) => _processes!.DrawCard(g, r, p, _appsRows)) { Dock = DockStyle.Bottom, Visible = false };
         _homePage.Controls.Add(_hero);
         _homePage.Controls.Add(_modules);
+        _homePage.Controls.Add(_appsCard); // debajo de los módulos, solo si la ventana es alta (monitor vertical)
+
         _fansPage = new DrawnPanel(DrawFansPage) { Dock = DockStyle.Fill, Visible = false };
         _historyPanel = new DrawnPanel((g, r, p) => _history!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
         _history = new HistoryPage(ReadHistory, _historyPanel.Invalidate, () => HistoryExportRequested?.Invoke());
         _processesPanel = new DrawnPanel((g, r, p) => _processes!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
-        _processes = new ProcessesPage(_processesPanel.Invalidate);
+        _processes = new ProcessesPage(() => { _processesPanel.Invalidate(); if (_appsCard.Visible) _appsCard.Invalidate(); });
+        _homePage.Resize += (_, _) => LayoutAppsCard();
+        _modules.Resize += (_, _) => LayoutAppsCard();
         _settingsPanel = new DrawnPanel((g, r, p) => Settings!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
         Settings = new SettingsPage(_settingsPanel.Invalidate);
         _settingsPanel.Wheel = Settings.Wheel;
@@ -168,7 +174,7 @@ internal sealed class MainForm : Form
             // Minimizada no se anima nada.
             if (WindowState == FormWindowState.Minimized) _frames.Stop();
             else if (Visible && _page == Page.Home && !_frames.Enabled) StartFrames();
-            if (_page == Page.Processes && _processes.Open != (WindowState != FormWindowState.Minimized)) SyncProcesses();
+            SyncProcesses();
         };
     }
 
@@ -264,7 +270,7 @@ internal sealed class MainForm : Form
     {
         if (!Visible) return;
         _stats ??= new SystemStats();
-        _stats.PerProcessGpu = _page == Page.Processes;
+        _stats.PerProcessGpu = _processes.Open;
         _stats.Sample();
         _home.CpuUse = _stats.CpuUse;
         _home.GpuUse = _stats.GpuUse;
@@ -273,8 +279,10 @@ internal sealed class MainForm : Form
         _home.RamTotalGb = _stats.RamTotalGb;
         if (_page == Page.Home) _hero.DataChanged();
         if (_rail.Visible) _rail.Invalidate();
-        if (_page == Page.Processes && WindowState != FormWindowState.Minimized)
+        if ((_page == Page.Processes || _page == Page.Home && _appsCard.Visible) && WindowState != FormWindowState.Minimized)
         {
+            _processes.CpuTemp = _home.CpuTemp;
+            _processes.GpuTemp = _home.GpuTemp;
             _processes.CpuTotal = _stats.CpuUse;
             _processes.GpuTotal = _stats.GpuUse;
             _processes.RamUsedGb = _stats.RamUsedGb;
@@ -283,10 +291,34 @@ internal sealed class MainForm : Form
         }
     }
 
-    /// <summary>La pestaña Procesos solo lee con ella visible (y la ventana sin minimizar); si no, suelta todo.</summary>
+    /// <summary>
+    /// Tarjeta «Apps» del Inicio: sale si, con los medidores en su tamaño cómodo, sobra alto para al menos 4 filas
+    /// (hasta 8). En la ventana de siempre (baja) no sale y no se lee nada.
+    /// </summary>
+    private void LayoutAppsCard()
+    {
+        const float HeroMin = 450; // por debajo, los medidores se encogen
+        float avail = _homePage.Height / Gfx.K - _modules.Height / Gfx.K - HeroMin;
+        int rows = Math.Min(8, (int)((avail - ProcessesPage.CardHeight(0)) / ProcessesPage.CardRowHeight));
+        bool show = rows >= 4;
+        _appsRows = show ? rows : 0;
+        int h = show ? (int)Math.Ceiling(ProcessesPage.CardHeight(rows) * Gfx.K) : 0;
+        if (show && _appsCard.Height != h) _appsCard.Height = h;
+        if (_appsCard.Visible != show)
+        {
+            _appsCard.Visible = show;
+            SyncProcesses();
+        }
+    }
+
+    /// <summary>
+    /// Los procesos solo se leen con la pestaña Procesos visible, o con el Inicio visible y su tarjeta a la vista (y la
+    /// ventana sin minimizar); si no, se suelta todo.
+    /// </summary>
     private void SyncProcesses()
     {
-        bool want = Visible && _page == Page.Processes && WindowState != FormWindowState.Minimized;
+        bool want = Visible && WindowState != FormWindowState.Minimized
+                    && (_page == Page.Processes || _page == Page.Home && _appsCard.Visible);
         if (_stats is not null) _stats.PerProcessGpu = want;
         if (want) _processes.Load(); else _processes.Release();
     }
@@ -545,17 +577,10 @@ internal sealed class MainForm : Form
     private void DrawModules(Graphics g, RectangleF r, DrawnPanel panel)
     {
         g.Clear(Gfx.Bg);
-        using var fleg = Gfx.F(Gfx.Ui, 12.5f, FontStyle.Bold);
-        var legend = new[] { "Anillo exterior: temperatura", "Interior: uso", "Límite de protección", "La gota se llena con la RAM" };
-        float total = legend.Sum(l => g.MeasureString(l, fleg).Width + 22);
-        bool showLegend = total <= r.Width - 32; // en ventanas muy estrechas no cabe: se quita
-        float lx = (r.Width - total) / 2;
-        if (showLegend)
-            using (var mb0 = new SolidBrush(Gfx.Muted))
-                foreach (var l in legend) { g.DrawString(l, fleg, mb0, lx, 6); lx += g.MeasureString(l, fleg).Width + 22; }
+        // La leyenda de los medidores ya no va aquí: la enseña el «?» del Inicio al pasar el ratón (HeroView).
 
         string[] titles = ["Perfil", "Ventiladores", "Batería", "Protección"];
-        float w = (r.Width - 32 - 3 * 14) / 4f, top = showLegend ? 36 : 14;
+        float w = (r.Width - 32 - 3 * 14) / 4f, top = 14;
         float contentBottom = 0; // lo más bajo que llega el contenido de un módulo, para ajustar el alto del panel
         using var ft = Gfx.F(Gfx.Ui, 15f, FontStyle.Bold);
         using var fbig = Gfx.F(Gfx.Display, 19f);
@@ -1013,6 +1038,31 @@ internal sealed class MainForm : Form
     };
 
     // Cerrar con la X oculta la ventana; la app sigue en la bandeja.
+    /// <summary>
+    /// Barra de título oscura y del mismo color que la barra de Coolant (Windows 11: DWMWA_CAPTION_COLOR), con el texto
+    /// del tema. En Windows 10 solo existe el modo oscuro; si Windows no conoce un atributo, lo ignora. Una vez, al crear la ventana.
+    /// </summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try
+        {
+            int on = 1;
+            DwmSetWindowAttribute(Handle, DwmwaUseImmersiveDarkMode, ref on, sizeof(int));
+            int caption = ColorRef(Gfx.Bg2), text = ColorRef(Gfx.Text), border = ColorRef(Gfx.Bg2);
+            DwmSetWindowAttribute(Handle, DwmwaCaptionColor, ref caption, sizeof(int));
+            DwmSetWindowAttribute(Handle, DwmwaTextColor, ref text, sizeof(int));
+            DwmSetWindowAttribute(Handle, DwmwaBorderColor, ref border, sizeof(int));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    private static int ColorRef(Color c) => c.R | c.G << 8 | c.B << 16;
+    private const int DwmwaUseImmersiveDarkMode = 20, DwmwaBorderColor = 34, DwmwaCaptionColor = 35, DwmwaTextColor = 36;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (!AllowClose && e.CloseReason == CloseReason.UserClosing)

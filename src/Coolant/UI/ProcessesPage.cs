@@ -5,10 +5,13 @@ using Coolant.Platform;
 namespace Coolant.UI;
 
 /// <summary>
-/// Pestaña Procesos: las apps que más consumen, con las cifras del Administrador de tareas (CPU, memoria privada y GPU),
-/// agrupadas por app y sin los procesos de Windows (ver <see cref="AppGrouper"/>). No consulta el firmware ni WMI.
+/// Pestaña Procesos y tarjeta «Apps» del Inicio: las apps que más consumen, con las cifras del Administrador de tareas
+/// (CPU, memoria privada y GPU), agrupadas por app y sin los procesos de Windows (ver <see cref="AppGrouper"/>). Añade lo
+/// que el Administrador no da: qué app está calentando el portátil (<see cref="HeatCulprit"/>), fugas de memoria o de
+/// identificadores (<see cref="LeakWatch"/>) y una línea que vigila los servicios de Acer y wlanext.exe aunque estén
+/// escondidos. No consulta el firmware ni WMI: las temperaturas son las que la ventana ya tiene.
 ///
-/// Coste: solo existe con la pestaña visible. Entonces lee la lista de procesos cada 2 s (una llamada a Windows) y
+/// Coste: solo existe con la pestaña visible, o con el Inicio visible y la tarjeta a la vista (ventana alta). Entonces lee la lista de procesos cada 2 s (una llamada a Windows) y
 /// suelta todo al salir de la pestaña o al ocultar la ventana, así que con la ventana en otra pestaña o cerrada no gasta
 /// nada. La GPU por proceso sale de los contadores que la ventana ya lee cada segundo para el Inicio.
 /// coolant.log apunta al abrirla lo que cuesta, y cada 5 min, mientras está abierta, cuánto tarda cada lectura.
@@ -16,9 +19,18 @@ namespace Coolant.UI;
 internal sealed class ProcessesPage
 {
     private const int MinRows = 10, MaxRows = 15;
+    public const int CardRowHeight = 32, CardChrome = 64; // tarjeta del Inicio: cabecera + pie
+    /// <summary>Avisos de los vigilados: identificadores de un servicio de Acer o RAM de wlanext.exe (el 2026-12-08: millones y 7 GB).</summary>
+    public const long WatchHandles = 100_000, WatchBytes = 1024L * 1024 * 1024;
     private const int SampleEverySeconds = 2;
 
     private readonly Action _invalidate;
+    private readonly LeakWatch _leaks = new();
+    private readonly HeatCulprit _heat = new();
+    private HeatCulprit.Result? _culprit;
+    // Temperaturas de la última lectura de la ventana (las pone MainForm; no se consulta nada nuevo).
+    public double? CpuTemp { get; set; }
+    public double? GpuTemp { get; set; }
     private ProcessTable? _table;
     private AppGrouper? _grouper;
     private AppSnapshot? _snap;
@@ -63,6 +75,7 @@ internal sealed class ProcessesPage
         _table = null;
         _grouper = null;
         _snap = null;
+        _culprit = null;
     }
 
     /// <summary>Cada segundo con la pestaña visible (temporizador de estadísticas de la ventana); lee cada 2 s.</summary>
@@ -86,7 +99,12 @@ internal sealed class ProcessesPage
                 _table.RefreshWindows();
                 var t = _table;
                 _snap = _grouper.Update(t.Samples, _clock.Elapsed.Ticks, // unidades de 100 ns
-                    t.HasWindow, t.PathOf, t.Describe, gpuByPid, _sort, MaxRows);
+                    t.HasWindow, t.PathOf, t.Describe, gpuByPid, _sort, int.MaxValue);
+                // Lo que el Administrador de tareas no da: fugas (muestra cada 30 s, 10 min) y quién calienta.
+                double now = _clock.Elapsed.TotalSeconds;
+                _leaks.Update(now, _snap.Apps.Take(40).Select(a => (a.Key, a.PrivateBytes, a.Handles))
+                    .Concat((_snap.Watched ?? []).Select(w => ("watch:" + w.Name, w.PrivateBytes, w.Handles))));
+                _culprit = _snap.CpuReady ? _heat.Update(_snap.Apps, CpuTemp, GpuTemp) : null;
             }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or System.ComponentModel.Win32Exception)
@@ -128,13 +146,23 @@ internal sealed class ProcessesPage
     private static readonly Color[] Badges =
         [Gfx.C(0x4FD8EB), Gfx.C(0xFFB547), Gfx.C(0xB59CFF), Gfx.C(0x6FDB8F), Gfx.C(0xFF7AA8), Gfx.C(0xFF8A4C), Gfx.C(0x7AA8FF)];
 
+    private static readonly Color Warn = Gfx.Heat(100);
+
+    /// <summary>Columnas a la derecha de una tabla: x de CPU, Memoria y GPU y sus anchos.</summary>
+    private readonly record struct Cols(float Cpu, float Mem, float Gpu, float WCpu, float WMem, float WGpu);
+
+    private static Cols Columns(RectangleF card, float pad, bool compact)
+    {
+        float wc = compact ? 66 : 78, wm = compact ? 96 : 112, wg = compact ? 62 : 74;
+        float xg = card.Right - pad - wg, xm = xg - wm, xc = xm - wc;
+        return new Cols(xc, xm, xg, wc, wm, wg);
+    }
+
     public void Draw(Graphics g, RectangleF r, DrawnPanel panel)
     {
         g.Clear(Gfx.Bg);
         using var fh = Gfx.F(Gfx.Display, 22f);
         using var fs = Gfx.F(Gfx.Ui, 13f);
-        using var fn = Gfx.F(Gfx.Ui, 13.5f, FontStyle.Bold);
-        using var fv = Gfx.F(Gfx.Ui, 13f, FontStyle.Bold);
         using var fsm = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
         using var tb = new SolidBrush(Gfx.Text);
         using var mb = new SolidBrush(Gfx.Muted);
@@ -152,26 +180,12 @@ internal sealed class ProcessesPage
         if (GpuTotal is double gp) parts.Add($"GPU {Num.Int(gp)} %");
         g.DrawString(MainForm.FitText(g, "Equipo: " + string.Join(" · ", parts), fs, w), fs, mb, m, 68);
 
-        var card = new RectangleF(m, 100, w, Math.Max(200, r.Height - 100 - 56));
-        using (var path = Gfx.Rounded(card, 10))
-        using (var pb = new SolidBrush(Gfx.Panel))
-        using (var lp = new Pen(Gfx.Line))
-        {
-            g.FillPath(pb, path);
-            g.DrawPath(lp, path);
-        }
-
-        // Columnas (derecha a izquierda): GPU, Memoria, CPU
-        float pad = 18, colCpu = 78, colMem = 112, colGpu = 74;
-        float xGpu = card.Right - pad - colGpu, xMem = xGpu - colMem, xCpu = xMem - colCpu;
-        float headY = card.Y + 12, headH = 30;
-        Header(g, panel, "CPU", AppSort.Cpu, xCpu, colCpu, headY, headH, fsm);
-        Header(g, panel, "Memoria", AppSort.Memory, xMem, colMem, headY, headH, fsm);
-        Header(g, panel, "GPU", AppSort.Gpu, xGpu, colGpu, headY, headH, fsm);
-        g.DrawString("App", fsm, db, card.X + pad, headY + 7);
-        using (var lp = new Pen(Gfx.Line)) g.DrawLine(lp, card.X + 1, headY + headH + 4, card.Right - 1, headY + headH + 4);
-
-        float listTop = headY + headH + 8, listH = card.Bottom - 10 - listTop;
+        var card = new RectangleF(m, 100, w, Math.Max(200, r.Height - 100 - 76));
+        Panel(g, card);
+        float pad = 18;
+        var cols = Columns(card, pad, compact: false);
+        float listTop = Headers(g, panel, card, pad, cols, compact: false);
+        float listH = card.Bottom - 10 - listTop;
         if (_snap is not { } snap)
         {
             string msg = _failed ? "Windows no dio la lista de procesos. Se vuelve a intentar en 2 s." : "Leyendo procesos…";
@@ -179,8 +193,93 @@ internal sealed class ProcessesPage
             return;
         }
         int fit = Math.Clamp((int)(listH / 40), MinRows, MaxRows);
-        float rowH = Math.Min(44, listH / Math.Max(MinRows, Math.Min(fit, snap.Apps.Count)));
         int shown = Math.Min(snap.Apps.Count, fit);
+        float rowH = Math.Min(44, listH / Math.Max(MinRows, shown));
+        Rows(g, snap, card, pad, cols, listTop, rowH, shown, compact: false);
+        if (shown == 0) g.DrawString("Ninguna app consumiendo ahora mismo.", fs, mb, card.X + pad, listTop + 12);
+
+        // Pie: quién calienta, lo escondido (para que las cuentas cuadren) y los vigilados
+        float fy = card.Bottom + 10;
+        if (CulpritText() is string hot) { g.DrawString(MainForm.FitText(g, hot, fsm, w), fsm, new SolidBrush(Gfx.Heat(80)), m, fy); fy += 20; }
+        string foot = $"Ocultos: Windows y servicios ({snap.HiddenCount} procesos), " +
+                      (snap.CpuReady ? $"{Pct(snap.HiddenCpu)} de CPU y " : "") + $"{Mem(snap.HiddenBytes)}";
+        g.DrawString(MainForm.FitText(g, foot, fsm, w), fsm, db, m, fy);
+        fy += 20;
+        // Vigilados: solo si hay un problema (JP no quiere ruido cuando todo va bien).
+        var (watch, alarm) = WatchText(snap, always: false);
+        if (watch is not null)
+            using (var wb = new SolidBrush(alarm ? Warn : Gfx.Dim))
+                g.DrawString(MainForm.FitText(g, watch, fsm, w), fsm, wb, m, fy);
+    }
+
+    /// <summary>Alto de la tarjeta del Inicio para <paramref name="rows"/> filas.</summary>
+    public static float CardHeight(int rows) => CardChrome + rows * CardRowHeight + 22;
+
+    /// <summary>Tarjeta «Apps» del Inicio: las primeras filas, quién calienta y avisos. Mismo dato que la pestaña.</summary>
+    public void DrawCard(Graphics g, RectangleF r, DrawnPanel panel, int rows)
+    {
+        g.Clear(Gfx.Bg);
+        using var ft = Gfx.F(Gfx.Ui, 15f, FontStyle.Bold);
+        using var fs = Gfx.F(Gfx.Ui, 13f);
+        using var fsm = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
+        using var mb = new SolidBrush(Gfx.Muted);
+        using var db = new SolidBrush(Gfx.Dim);
+        var card = new RectangleF(16, 0, r.Width - 32, r.Height - 14);
+        Panel(g, card);
+        float pad = 18;
+        g.DrawString("Apps", ft, new SolidBrush(Gfx.Text), card.X + pad, card.Y + 14);
+        // Lo nuevo va junto al título: quién calienta, o un aviso de fuga o de los vigilados
+        float tx = card.X + pad + g.MeasureString("Apps", ft).Width + 10;
+        var cols = Columns(card, pad, compact: true);
+        string? side = CulpritText();
+        bool alarm = side is not null;
+        if (side is null && _snap is { } s0) (side, alarm) = WatchText(s0, always: false);
+        if (side is not null)
+            using (var sb = new SolidBrush(alarm ? Gfx.Heat(80) : Gfx.Dim))
+                g.DrawString(MainForm.FitText(g, side, fsm, cols.Cpu - 12 - tx), fsm, sb, tx, card.Y + 17);
+        float listTop = Headers(g, panel, card, pad, cols, compact: true, y: card.Y + 10);
+        if (_snap is not { } snap)
+        {
+            g.DrawString(_failed ? "Windows no dio la lista de procesos." : "Leyendo procesos…", fs, mb, card.X + pad, listTop + 8);
+            return;
+        }
+        int shown = Math.Min(snap.Apps.Count, rows);
+        Rows(g, snap, card, pad, cols, listTop, CardRowHeight, shown, compact: true);
+        if (shown == 0) g.DrawString("Ninguna app consumiendo ahora mismo.", fs, mb, card.X + pad, listTop + 8);
+    }
+
+    private static void Panel(Graphics g, RectangleF card)
+    {
+        using var path = Gfx.Rounded(card, 10);
+        using var pb = new SolidBrush(Gfx.Panel);
+        using var lp = new Pen(Gfx.Line);
+        g.FillPath(pb, path);
+        g.DrawPath(lp, path);
+    }
+
+    /// <summary>Cabeceras clicables (ordenar). Devuelve dónde empieza la lista.</summary>
+    private float Headers(Graphics g, DrawnPanel panel, RectangleF card, float pad, Cols c, bool compact, float? y = null)
+    {
+        using var fsm = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
+        float headY = y ?? card.Y + 12, headH = 30;
+        Header(g, panel, "CPU", AppSort.Cpu, c.Cpu, c.WCpu, headY, headH, fsm);
+        Header(g, panel, "Memoria", AppSort.Memory, c.Mem, c.WMem, headY, headH, fsm);
+        Header(g, panel, "GPU", AppSort.Gpu, c.Gpu, c.WGpu, headY, headH, fsm);
+        if (!compact) using (var db = new SolidBrush(Gfx.Dim)) g.DrawString("App", fsm, db, card.X + pad, headY + 7);
+        using (var lp = new Pen(Gfx.Line)) g.DrawLine(lp, card.X + 1, headY + headH + 4, card.Right - 1, headY + headH + 4);
+        return headY + headH + 8;
+    }
+
+    private void Rows(Graphics g, AppSnapshot snap, RectangleF card, float pad, Cols cols, float listTop, float rowH, int shown, bool compact)
+    {
+        using var fn = Gfx.F(Gfx.Ui, compact ? 13f : 13.5f, FontStyle.Bold);
+        using var fs = Gfx.F(Gfx.Ui, 13f);
+        using var fv = Gfx.F(Gfx.Ui, compact ? 12.5f : 13f, FontStyle.Bold);
+        using var fsm = Gfx.F(Gfx.Ui, 11.5f, FontStyle.Bold);
+        using var tb = new SolidBrush(Gfx.Text);
+        using var mb = new SolidBrush(Gfx.Muted);
+        using var db = new SolidBrush(Gfx.Dim);
+        using var hot = new SolidBrush(Gfx.Heat(80));
         for (int i = 0; i < shown; i++)
         {
             var a = snap.Apps[i];
@@ -188,7 +287,7 @@ internal sealed class ProcessesPage
             if (i > 0) using (var lp = new Pen(Color.FromArgb(120, Gfx.Line))) g.DrawLine(lp, card.X + pad, y, card.Right - pad, y);
 
             // Monograma
-            float bs = Math.Min(26, rowH - 10);
+            float bs = Math.Min(compact ? 22 : 26, rowH - 10);
             var badge = new RectangleF(card.X + pad, cy - bs / 2, bs, bs);
             var bc = Badges[(int)((uint)StableHash(a.Key) % Badges.Length)];
             using (var bp = Gfx.Rounded(badge, 6))
@@ -201,29 +300,52 @@ internal sealed class ProcessesPage
             string letter = a.Name.Length > 0 ? char.ToUpperInvariant(a.Name[0]).ToString() : "?";
             Gfx.Center(g, letter, fsm, bc, badge.X + bs / 2, cy - 7);
 
-            // Nombre, número de procesos y si va en segundo plano
-            float nx = badge.Right + 12, nmax = xCpu - 12 - nx;
+            // Nombre, número de procesos y la etiqueta: calienta / fuga / en segundo plano
+            float nx = badge.Right + 12, nmax = cols.Cpu - 12 - nx;
             string count = a.Count > 1 ? $" ({a.Count})" : "";
-            string extra = a.HasWindow ? "" : "  en segundo plano";
+            bool isCulprit = _culprit?.Key == a.Key;
+            bool leak = _leaks.Leaks.TryGetValue(a.Key, out var li);
+            string extra = isCulprit ? "  calentando" : leak ? "  ▲ " + LeakShort(li!) : a.HasWindow ? "" : "  en segundo plano";
             string name = MainForm.FitText(g, a.Name, fn, Math.Max(40, nmax - g.MeasureString(count + extra, fsm).Width));
             var ns = g.MeasureString(name, fn);
             g.DrawString(name, fn, tb, nx, cy - ns.Height / 2);
             float after = nx + ns.Width - 4;
             if (count.Length > 0) { g.DrawString(count, fs, mb, after, cy - ns.Height / 2 + 1); after += g.MeasureString(count, fs).Width - 4; }
-            if (extra.Length > 0 && after + g.MeasureString(extra, fsm).Width < xCpu - 8) g.DrawString(extra, fsm, db, after, cy - 7);
+            if (extra.Length > 0 && after + g.MeasureString(extra, fsm).Width < cols.Cpu - 8)
+                g.DrawString(extra, fsm, isCulprit || leak ? hot : db, after, cy - 7);
 
             // Celdas con fondo según cuánto consumen (como el sombreado del Administrador de tareas)
-            Cell(g, snap.CpuReady ? Pct(a.Cpu) : "…", snap.CpuReady ? a.Cpu / 40 : 0, xCpu, colCpu, y, rowH, fv, _sort == AppSort.Cpu);
-            Cell(g, Mem(a.PrivateBytes), a.PrivateBytes / (1.5 * 1024 * 1024 * 1024), xMem, colMem, y, rowH, fv, _sort == AppSort.Memory);
-            Cell(g, a.Gpu is double ag ? Pct(ag) : "—", (a.Gpu ?? 0) / 40, xGpu, colGpu, y, rowH, fv, _sort == AppSort.Gpu);
+            Cell(g, snap.CpuReady ? Pct(a.Cpu) : "…", snap.CpuReady ? a.Cpu / 40 : 0, cols.Cpu, cols.WCpu, y, rowH, fv, _sort == AppSort.Cpu);
+            Cell(g, Mem(a.PrivateBytes), a.PrivateBytes / (1.5 * 1024 * 1024 * 1024), cols.Mem, cols.WMem, y, rowH, fv, _sort == AppSort.Memory);
+            Cell(g, a.Gpu is double ag ? Pct(ag) : "—", (a.Gpu ?? 0) / 40, cols.Gpu, cols.WGpu, y, rowH, fv, _sort == AppSort.Gpu);
         }
-        if (shown == 0) g.DrawString("Ninguna app consumiendo ahora mismo.", fs, mb, card.X + pad, listTop + 12);
-
-        // Pie: lo escondido, para que las cuentas cuadren con el Administrador de tareas
-        string foot = $"Ocultos: Windows y servicios ({snap.HiddenCount} procesos), " +
-                      (snap.CpuReady ? $"{Pct(snap.HiddenCpu)} de CPU y " : "") + $"{Mem(snap.HiddenBytes)}";
-        g.DrawString(MainForm.FitText(g, foot, fsm, w), fsm, db, m, card.Bottom + 12);
     }
+
+    private string? CulpritText() => _culprit is { } c
+        ? $"Calentando: {c.Name} · {(c.Gpu ? "GPU" : "CPU")} {Num.Int(c.Share)} % → {Num.Int(c.Temp)} °C"
+        : null;
+
+    /// <summary>Línea de los vigilados (Acer, wlanext). Con <paramref name="always"/> sale aunque todo esté bien.</summary>
+    private (string? Text, bool Alarm) WatchText(AppSnapshot snap, bool always)
+    {
+        if (snap.Watched is not { Count: > 0 } ws) return (null, false);
+        var acer = ws.Where(x => x.Name.StartsWith("acer", StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.Handles).FirstOrDefault();
+        var wlan = ws.FirstOrDefault(x => x.Name.Equals("wlanext.exe", StringComparison.OrdinalIgnoreCase));
+        bool acerBad = acer is not null && (acer.Handles >= WatchHandles || _leaks.Leaks.ContainsKey("watch:" + acer.Name));
+        bool wlanBad = wlan is not null && (wlan.PrivateBytes >= WatchBytes || _leaks.Leaks.ContainsKey("watch:" + wlan.Name));
+        if (!always && !acerBad && !wlanBad) return (null, false);
+        var parts = new List<string>();
+        if (acer is not null && (always || acerBad))
+            parts.Add($"{AppGrouper.Pretty(acer.Name)}: {Handles(acer.Handles)} identificadores" + (acerBad ? " (fuga)" : ""));
+        if (wlan is not null && (always || wlanBad))
+            parts.Add($"wlanext: {Mem(wlan.PrivateBytes)}" + (wlanBad ? " (fuga)" : ""));
+        return ("Vigilados: " + string.Join(" · ", parts), acerBad || wlanBad);
+    }
+
+    private static string LeakShort(LeakInfo l) =>
+        (l.GrowthBytes > 0 ? "+" + Mem(l.GrowthBytes) : "+" + Handles(l.GrowthHandles) + " id.") + $" en {Num.Int(l.Minutes)} min";
+
+    private static string Handles(long n) => n >= 1_000_000 ? Num.Dec1(n / 1e6) + " M" : n >= 10_000 ? Num.Int(n / 1000.0) + " mil" : Num.Int(n);
 
     private void Header(Graphics g, DrawnPanel panel, string text, AppSort sort, float x, float width, float y, float h, Font f)
     {

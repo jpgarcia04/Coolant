@@ -5,14 +5,20 @@ namespace Coolant.Platform;
 /// <param name="CreateTime">Hora de creación (100 ns): con el pid identifica el proceso aunque Windows reutilice el pid.</param>
 /// <param name="CpuTime">Tiempo de CPU acumulado, usuario + núcleo (100 ns).</param>
 /// <param name="PrivateBytes">Conjunto de trabajo privado: la columna «Memoria» del Administrador de tareas.</param>
+/// <param name="Handles">Identificadores abiertos (para ver fugas, como la de los servicios de Acer del 2026-12-08).</param>
 public readonly record struct ProcSample(int Pid, int ParentPid, string Name, int Session, long CreateTime, long CpuTime,
-    long PrivateBytes);
+    long PrivateBytes, int Handles = 0);
 
 /// <summary>Una fila de la pestaña Procesos: una app con todos sus procesos sumados, como «Claude (13)».</summary>
-public sealed record AppGroup(string Key, string Name, int Count, double Cpu, long PrivateBytes, double? Gpu, bool HasWindow);
+public sealed record AppGroup(string Key, string Name, int Count, double Cpu, long PrivateBytes, double? Gpu, bool HasWindow,
+    long Handles = 0);
+
+/// <summary>Un proceso vigilado aunque esté escondido (servicios de Acer, wlanext.exe): ya tuvieron fugas en este portátil.</summary>
+public sealed record WatchedProc(string Name, long PrivateBytes, long Handles, int Count);
 
 /// <summary>Resultado de una muestra: las apps (ordenadas por el criterio pedido) y lo que se escondió por ser del sistema.</summary>
-public sealed record AppSnapshot(IReadOnlyList<AppGroup> Apps, double HiddenCpu, long HiddenBytes, int HiddenCount, bool CpuReady);
+public sealed record AppSnapshot(IReadOnlyList<AppGroup> Apps, double HiddenCpu, long HiddenBytes, int HiddenCount, bool CpuReady,
+    IReadOnlyList<WatchedProc>? Watched = null);
 
 public enum AppSort { Cpu, Memory, Gpu }
 
@@ -86,7 +92,7 @@ public sealed class AppGrouper
         public int Count;
         public double Cpu, Gpu;
         public bool AnyGpu, HasWindow;
-        public long Bytes;
+        public long Bytes, Handles;
     }
 
     /// <param name="windowsDir">Carpeta de Windows, como "C:\Windows".</param>
@@ -118,6 +124,7 @@ public sealed class AppGrouper
 
         _nextCpu.Clear();
         _groups.Clear();
+        _watched.Clear();
         double hiddenCpu = 0;
         long hiddenBytes = 0;
         int hiddenCount = 0;
@@ -126,6 +133,11 @@ public sealed class AppGrouper
             var p = procs[i];
             if (p.Pid == 0) continue; // «Proceso inactivo del sistema»: su tiempo de CPU es el tiempo libre, no consumo
             _nextCpu[(p.Pid, p.CreateTime)] = p.CpuTime;
+            if (IsWatched(p.Name))
+            {
+                _watched.TryGetValue(p.Name, out var w);
+                _watched[p.Name] = (w.Bytes + p.PrivateBytes, w.Handles + p.Handles, w.Count + 1);
+            }
             double cpu = 0;
             if (cpuReady && _prevCpu.TryGetValue((p.Pid, p.CreateTime), out long before) && p.CpuTime >= before)
                 cpu = 100.0 * (p.CpuTime - before) / (elapsed * _cpuCount);
@@ -141,6 +153,7 @@ public sealed class AppGrouper
             g.Count++;
             g.Cpu += cpu;
             g.Bytes += p.PrivateBytes;
+            g.Handles += p.Handles;
             if (windows[i]) g.HasWindow = true;
             if (gpuByPid is not null && gpuByPid.TryGetValue(p.Pid, out double gpu)) { g.Gpu += gpu; g.AnyGpu = true; }
         }
@@ -174,7 +187,7 @@ public sealed class AppGrouper
                 continue;
             }
             string name = (exe is null ? null : displayName(exe)) is { Length: > 0 } d ? d : Pretty(g.RootName);
-            apps.Add(new AppGroup(key, name, g.Count, g.Cpu, g.Bytes, g.AnyGpu ? Math.Min(100, g.Gpu) : null, g.HasWindow));
+            apps.Add(new AppGroup(key, name, g.Count, g.Cpu, g.Bytes, g.AnyGpu ? Math.Min(100, g.Gpu) : null, g.HasWindow, g.Handles));
         }
         // Los que ya no existen dejan de contar como "mostrados".
         _backgroundShown.RemoveWhere(k => !_groups.ContainsKey(k));
@@ -187,8 +200,16 @@ public sealed class AppGrouper
         };
         apps.Sort(by);
         if (apps.Count > max) apps.RemoveRange(max, apps.Count - max);
-        return new AppSnapshot(apps, hiddenCpu, hiddenBytes, hiddenCount, cpuReady);
+        var watched = _watched.Select(kv => new WatchedProc(kv.Key, kv.Value.Bytes, kv.Value.Handles, kv.Value.Count))
+            .OrderByDescending(w => w.Handles).ToList();
+        return new AppSnapshot(apps, hiddenCpu, hiddenBytes, hiddenCount, cpuReady, watched);
     }
+
+    private readonly Dictionary<string, (long Bytes, long Handles, int Count)> _watched = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Servicios y procesos de Acer, y la extensión Wi-Fi de Intel (wlanext.exe): tuvieron fugas el 2026-12-08.</summary>
+    public static bool IsWatched(string name) =>
+        name.StartsWith("acer", StringComparison.OrdinalIgnoreCase) || name.Equals("wlanext.exe", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Raíz del proceso i (índice en la muestra), memorizada.</summary>
     private int Root(IReadOnlyList<ProcSample> procs, bool[] windows, int i)

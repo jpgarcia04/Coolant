@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Coolant\Platform\AppGroups.cs" Link="AppGroups.cs" />
+    <Compile Include="..\..\src\Coolant\Platform\AppInsights.cs" Link="AppInsights.cs" />
   </ItemGroup>
 </Project>

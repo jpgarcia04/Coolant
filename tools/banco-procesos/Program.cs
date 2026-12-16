@@ -89,10 +89,30 @@ static class Banco
                 await Task.Delay(40000);
                 var b1 = Measure(); double procCpu = 100 * (b1.cpu - b0.cpu).TotalSeconds / w1.Elapsed.TotalSeconds;
                 Snap(form, "procesos-1080.png");
+                // Tarjeta «Apps» del Inicio: en el runner la pantalla es baja y no cabría, así que se dibuja aparte.
+                var procs = typeof(MainForm).GetField("_processes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(form)!;
+                using (var bmp = new Bitmap(1040, (int)Coolant.UI.ProcessesPage.CardHeight(8)))
+                using (var g = Graphics.FromImage(bmp))
+                using (var dummy = new Coolant.UI.DrawnPanel((_, _, _) => { }))
+                {
+                    Coolant.UI.Gfx.HighQuality(g);
+                    ((Coolant.UI.ProcessesPage)procs).DrawCard(g, new RectangleF(0, 0, bmp.Width, bmp.Height), dummy, 8);
+                    bmp.Save(Path.Combine(_dir, "tarjeta-inicio.png"), ImageFormat.Png);
+                }
 
                 form.ClientSize = new Size(860, 640); // el mínimo de la ventana
                 await Task.Delay(3000);
                 Snap(form, "procesos-860.png");
+
+                // Inicio con la ayuda «?» abierta (como al pasar el ratón)
+                form.ClientSize = new Size(1080, 700);
+                Page("Home");
+                await Task.Delay(2500);
+                var hero = typeof(MainForm).GetField("_hero", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(form)!;
+                hero.GetType().GetField("_help", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(hero, true);
+                ((Control)hero).Invalidate();
+                await Task.Delay(500);
+                Snap(form, "inicio-ayuda.png");
 
                 Page("Fans");
                 await Task.Delay(3000);
