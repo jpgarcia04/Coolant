@@ -182,11 +182,38 @@ internal sealed unsafe class ProcessTable : IDisposable
                 try { using var ico = Icon.FromHandle(large); bmp = ico.ToBitmap(); }
                 finally { DestroyIcon(large); }
             }
-            else Coolant.Hardware.FanWatchdog.Log($"procesos: sin icono para {path} (error {Marshal.GetLastPInvokeError()})");
+            else
+            {
+                int err = Marshal.GetLastPInvokeError();
+                // Algunos ejecutables no traen icono dentro (error 1812; p. ej. «ollama app.exe», hecho en Go) y su
+                // instalador deja un .ico al lado para los accesos directos. Se usa ese si lo hay.
+                bmp = IconBeside(path);
+                if (bmp is null) Coolant.Hardware.FanWatchdog.Log($"procesos: sin icono para {path} (error {err})");
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
         _icons[path] = bmp;
         return true;
+    }
+
+    /// <summary>Un .ico junto al ejecutable: el de su mismo nombre, «app.ico», o el único que haya en la carpeta.</summary>
+    private static Bitmap? IconBeside(string exe)
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(exe);
+            if (dir is null) return null;
+            string? ico = new[] { Path.ChangeExtension(exe, ".ico"), Path.Combine(dir, "app.ico") }.FirstOrDefault(File.Exists);
+            if (ico is null)
+            {
+                var all = Directory.GetFiles(dir, "*.ico", SearchOption.TopDirectoryOnly);
+                if (all.Length == 1) ico = all[0];
+            }
+            if (ico is null) return null;
+            using var icon = new Icon(ico, 32, 32);
+            return icon.ToBitmap();
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return null; }
     }
 
     private void Grow(int size)
