@@ -24,7 +24,7 @@ internal sealed class MainForm : Form
         (PerformanceProfile.Turbo, "Turbo"),
     ];
 
-    private enum Page { Home, Fans, History, Settings }
+    private enum Page { Home, Fans, History, Processes, Settings }
 
     private readonly (PerformanceProfile Profile, string Name)[] _profiles;
     private readonly List<CurveSet> _curves;
@@ -36,9 +36,11 @@ internal sealed class MainForm : Form
     private readonly bool _batterySupported;
     private readonly HomeState _home = new();
     private readonly HeroView _hero;
-    private readonly DrawnPanel _bar, _rail, _modules, _fansPage, _alert, _historyPanel, _settingsPanel;
+    private readonly DrawnPanel _bar, _rail, _modules, _appsCard, _fansPage, _alert, _historyPanel, _processesPanel, _settingsPanel;
+    private int _appsRows; // filas de la tarjeta «Apps» del Inicio (0 = no cabe: ventana baja)
     // Historial (caja negra): los datos solo se leen al abrir la pestaña y se sueltan al salir de ella.
     private readonly HistoryPage _history;
+    private readonly ProcessesPage _processes;
 
     /// <summary>Pestaña Ajustes (preferencias y «Acerca de»). TrayContext le pone el estado y escucha sus eventos.</summary>
     internal SettingsPage Settings { get; }
@@ -46,8 +48,10 @@ internal sealed class MainForm : Form
     // y así caben los medidores y los módulos (monitor vertical). El aviso del EC va en una franja aparte.
     private const int RailMinWidth = 1300;
     private readonly Panel _homePage;
-    // 15 ms ≈ 60 fps (como la animación de arranque, medida a 60 fps). Antes 33 ms (~30 fps); el movimiento va por tiempo (dt), no por fotograma.
-    private readonly System.Windows.Forms.Timer _frames = new() { Interval = 15 };
+    // 15 ms ≈ 60 fps (como la animación de arranque, medida a 60 fps); con batería, 33 ms (~30 fps: la mitad de CPU,
+    // ~1,2 % frente a ~2,5 % medido). El movimiento va por tiempo (dt), no por fotograma, así que solo cambia la suavidad.
+    private const int FrameMs = 15, BatteryFrameMs = 33;
+    private readonly System.Windows.Forms.Timer _frames = new() { Interval = FrameMs };
     private readonly System.Windows.Forms.Timer _speedDebounce = new() { Interval = 300 };
     // Uso de CPU/GPU y RAM una vez por segundo, como el Administrador de tareas (solo Windows, sin WMI). Las
     // temperaturas y RPM siguen llegando cada 2 s de TrayContext: el firmware no se consulta más.
@@ -116,17 +120,25 @@ internal sealed class MainForm : Form
         _modules = new DrawnPanel(DrawModules) { Dock = DockStyle.Bottom, Height = P(214) };
         _hero = new HeroView(_home) { Dock = DockStyle.Fill };
         _homePage = new Panel { Dock = DockStyle.Fill, BackColor = Gfx.Bg };
+        _appsCard = new DrawnPanel((g, r, p) => _processes!.DrawCard(g, r, p, _appsRows)) { Dock = DockStyle.Bottom, Visible = false };
         _homePage.Controls.Add(_hero);
         _homePage.Controls.Add(_modules);
+        _homePage.Controls.Add(_appsCard); // debajo de los módulos, solo si la ventana es alta (monitor vertical)
+
         _fansPage = new DrawnPanel(DrawFansPage) { Dock = DockStyle.Fill, Visible = false };
         _historyPanel = new DrawnPanel((g, r, p) => _history!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
         _history = new HistoryPage(ReadHistory, _historyPanel.Invalidate, () => HistoryExportRequested?.Invoke());
+        _processesPanel = new DrawnPanel((g, r, p) => _processes!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
+        _processes = new ProcessesPage(() => { _processesPanel.Invalidate(); if (_appsCard.Visible) _appsCard.Invalidate(); });
+        _homePage.Resize += (_, _) => LayoutAppsCard();
+        _modules.Resize += (_, _) => LayoutAppsCard();
         _settingsPanel = new DrawnPanel((g, r, p) => Settings!.Draw(g, r, p)) { Dock = DockStyle.Fill, Visible = false };
         Settings = new SettingsPage(_settingsPanel.Invalidate);
         _settingsPanel.Wheel = Settings.Wheel;
         Controls.Add(_homePage);
         Controls.Add(_fansPage);
         Controls.Add(_historyPanel);
+        Controls.Add(_processesPanel);
         Controls.Add(_settingsPanel);
         Controls.Add(_rail);
         Controls.Add(_alert); // bajo la barra, a todo lo ancho
@@ -137,9 +149,9 @@ internal sealed class MainForm : Form
         {
             double now = _clock.Elapsed.TotalSeconds, raw = now - _lastFrame, dt = Math.Min(.1, raw);
             _lastFrame = now;
-            // Fluidez, para coolant.log: un hueco de más de 50 ms entre fotogramas (3 seguidos perdidos) se ve como tirón.
+            // Fluidez, para coolant.log: un hueco de 3 fotogramas seguidos perdidos (50 ms a 60 fps, 104 ms a 30) es un tirón.
             _frameCount++;
-            if (raw > .05) _slowFrames++;
+            if (raw > (_frames.Interval * 3 + 5) / 1000.0) _slowFrames++;
             _worstFrame = Math.Max(_worstFrame, raw);
             _hero.Animate(dt);
         };
@@ -148,7 +160,12 @@ internal sealed class MainForm : Form
             _speedDebounce.Stop();
             if (_fanMode == FanUiMode.Manual) FanRequested?.Invoke(true, _manualPercent);
         };
-        _statsTick.Tick += (_, _) => SampleStats();
+        _statsTick.Tick += (_, _) =>
+        {
+            SampleStats();
+            int fi = FrameInterval(); // al enchufar o desenchufar
+            if (_frames.Interval != fi) _frames.Interval = fi;
+        };
         VisibleChanged += (_, _) => OnVisibilityChanged();
         Resize += (_, _) =>
         {
@@ -157,6 +174,7 @@ internal sealed class MainForm : Form
             // Minimizada no se anima nada.
             if (WindowState == FormWindowState.Minimized) _frames.Stop();
             else if (Visible && _page == Page.Home && !_frames.Enabled) StartFrames();
+            SyncProcesses();
         };
     }
 
@@ -252,6 +270,7 @@ internal sealed class MainForm : Form
     {
         if (!Visible) return;
         _stats ??= new SystemStats();
+        _stats.PerProcessGpu = _processes.Open;
         _stats.Sample();
         _home.CpuUse = _stats.CpuUse;
         _home.GpuUse = _stats.GpuUse;
@@ -260,7 +279,52 @@ internal sealed class MainForm : Form
         _home.RamTotalGb = _stats.RamTotalGb;
         if (_page == Page.Home) _hero.DataChanged();
         if (_rail.Visible) _rail.Invalidate();
+        if ((_page == Page.Processes || _page == Page.Home && _appsCard.Visible) && WindowState != FormWindowState.Minimized)
+        {
+            _processes.CpuTemp = _home.CpuTemp;
+            _processes.GpuTemp = _home.GpuTemp;
+            _processes.CpuTotal = _stats.CpuUse;
+            _processes.GpuTotal = _stats.GpuUse;
+            _processes.RamUsedGb = _stats.RamUsedGb;
+            _processes.RamTotalGb = _stats.RamTotalGb;
+            _processes.Tick(_stats.GpuByPid);
+        }
     }
+
+    /// <summary>
+    /// Tarjeta «Apps» del Inicio: sale si, con los medidores en su tamaño cómodo, sobra alto para al menos 4 filas
+    /// (hasta 8). En la ventana de siempre (baja) no sale y no se lee nada.
+    /// </summary>
+    private void LayoutAppsCard()
+    {
+        const float HeroMin = 450; // por debajo, los medidores se encogen
+        float avail = _homePage.Height / Gfx.K - _modules.Height / Gfx.K - HeroMin;
+        int rows = Math.Min(8, (int)((avail - ProcessesPage.CardHeight(0)) / ProcessesPage.CardRowHeight));
+        bool show = rows >= 4;
+        _appsRows = show ? rows : 0;
+        int h = show ? (int)Math.Ceiling(ProcessesPage.CardHeight(rows) * Gfx.K) : 0;
+        if (show && _appsCard.Height != h) _appsCard.Height = h;
+        if (_appsCard.Visible != show)
+        {
+            _appsCard.Visible = show;
+            SyncProcesses();
+        }
+    }
+
+    /// <summary>
+    /// Los procesos solo se leen con la pestaña Procesos visible, o con el Inicio visible y su tarjeta a la vista (y la
+    /// ventana sin minimizar); si no, se suelta todo.
+    /// </summary>
+    private void SyncProcesses()
+    {
+        bool want = Visible && WindowState != FormWindowState.Minimized
+                    && (_page == Page.Processes || _page == Page.Home && _appsCard.Visible);
+        if (_stats is not null) _stats.PerProcessGpu = want;
+        if (want) _processes.Load(); else _processes.Release();
+    }
+
+    /// <summary>Resumen de la pestaña Procesos para coolant.log (null si no se abrió).</summary>
+    public string? TakeProcessStats() => _processes.TakeStats();
 
     private static void Push(Queue<double> q, double v)
     {
@@ -283,6 +347,7 @@ internal sealed class MainForm : Form
             if (_page == Page.History && !_history.Loaded) _history.Load();
             if (_page == Page.Settings) SettingsOpened?.Invoke();
             _statsTick.Start();
+            SyncProcesses();
             return;
         }
         // Oculta: nada se anima, se sueltan los mapas de bits y los contadores de la GPU.
@@ -290,14 +355,19 @@ internal sealed class MainForm : Form
         _statsTick.Stop();
         _hero.ReleaseCaches();
         _history.Release();
+        SyncProcesses();
         _stats?.Dispose();
         _stats = null;
         _cpuHist.Clear();
         _gpuHist.Clear();
     }
 
+    private static int FrameInterval() =>
+        SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline ? BatteryFrameMs : FrameMs;
+
     private void StartFrames()
     {
+        _frames.Interval = FrameInterval();
         _lastFrame = _clock.Elapsed.TotalSeconds;
         _frames.Start();
     }
@@ -309,7 +379,7 @@ internal sealed class MainForm : Form
     public string? TakeFrameStats()
     {
         if (_frameCount == 0) return null;
-        string s = $"ventana: {_frameCount} fotogramas en el Inicio, {_slowFrames} tirones (>50 ms), peor {_worstFrame * 1000:F0} ms";
+        string s = $"ventana: {_frameCount} fotogramas en el Inicio, {_slowFrames} tirones (3 fotogramas perdidos), peor {_worstFrame * 1000:F0} ms";
         _frameCount = _slowFrames = 0;
         _worstFrame = 0;
         return s;
@@ -322,8 +392,10 @@ internal sealed class MainForm : Form
         _homePage.Visible = page == Page.Home;
         _fansPage.Visible = page == Page.Fans;
         _historyPanel.Visible = page == Page.History;
+        _processesPanel.Visible = page == Page.Processes;
         _settingsPanel.Visible = page == Page.Settings;
         if (page == Page.History) _history.Load(); else _history.Release();
+        SyncProcesses();
         if (page == Page.Settings && Visible) SettingsOpened?.Invoke();
         if (page == Page.Home && Visible) StartFrames();
         else { _frames.Stop(); _hero.ReleaseCaches(); }
@@ -375,8 +447,8 @@ internal sealed class MainForm : Form
         g.DrawString("coolant", fw, tb, 56, 17);
         float x = 200;
         var tabs = HistorySource is null
-            ? new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans) }
-            : new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans), ("Historial", Page.History) };
+            ? new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans), ("Procesos", Page.Processes) }
+            : new[] { ("Inicio", Page.Home), ("Ventiladores", Page.Fans), ("Historial", Page.History), ("Procesos", Page.Processes) };
         foreach (var (name, page) in tabs)
         {
             bool on = page == _page;
@@ -505,17 +577,10 @@ internal sealed class MainForm : Form
     private void DrawModules(Graphics g, RectangleF r, DrawnPanel panel)
     {
         g.Clear(Gfx.Bg);
-        using var fleg = Gfx.F(Gfx.Ui, 12.5f, FontStyle.Bold);
-        var legend = new[] { "Anillo exterior: temperatura", "Interior: uso", "Límite de protección", "La gota se llena con la RAM" };
-        float total = legend.Sum(l => g.MeasureString(l, fleg).Width + 22);
-        bool showLegend = total <= r.Width - 32; // en ventanas muy estrechas no cabe: se quita
-        float lx = (r.Width - total) / 2;
-        if (showLegend)
-            using (var mb0 = new SolidBrush(Gfx.Muted))
-                foreach (var l in legend) { g.DrawString(l, fleg, mb0, lx, 6); lx += g.MeasureString(l, fleg).Width + 22; }
+        // La leyenda de los medidores ya no va aquí: la enseña el «?» del Inicio al pasar el ratón (HeroView).
 
         string[] titles = ["Perfil", "Ventiladores", "Batería", "Protección"];
-        float w = (r.Width - 32 - 3 * 14) / 4f, top = showLegend ? 36 : 14;
+        float w = (r.Width - 32 - 3 * 14) / 4f, top = 14;
         float contentBottom = 0; // lo más bajo que llega el contenido de un módulo, para ajustar el alto del panel
         using var ft = Gfx.F(Gfx.Ui, 15f, FontStyle.Bold);
         using var fbig = Gfx.F(Gfx.Display, 19f);
@@ -973,6 +1038,31 @@ internal sealed class MainForm : Form
     };
 
     // Cerrar con la X oculta la ventana; la app sigue en la bandeja.
+    /// <summary>
+    /// Barra de título oscura y del mismo color que la barra de Coolant (Windows 11: DWMWA_CAPTION_COLOR), con el texto
+    /// del tema. En Windows 10 solo existe el modo oscuro; si Windows no conoce un atributo, lo ignora. Una vez, al crear la ventana.
+    /// </summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try
+        {
+            int on = 1;
+            DwmSetWindowAttribute(Handle, DwmwaUseImmersiveDarkMode, ref on, sizeof(int));
+            int caption = ColorRef(Gfx.Bg2), text = ColorRef(Gfx.Text), border = ColorRef(Gfx.Bg2);
+            DwmSetWindowAttribute(Handle, DwmwaCaptionColor, ref caption, sizeof(int));
+            DwmSetWindowAttribute(Handle, DwmwaTextColor, ref text, sizeof(int));
+            DwmSetWindowAttribute(Handle, DwmwaBorderColor, ref border, sizeof(int));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    private static int ColorRef(Color c) => c.R | c.G << 8 | c.B << 16;
+    private const int DwmwaUseImmersiveDarkMode = 20, DwmwaBorderColor = 34, DwmwaCaptionColor = 35, DwmwaTextColor = 36;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (!AllowClose && e.CloseReason == CloseReason.UserClosing)

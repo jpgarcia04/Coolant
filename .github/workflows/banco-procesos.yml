@@ -1,0 +1,48 @@
+# Banco de la pestaña Procesos (tools/banco-procesos) en un Windows de GitHub: mide lo que cuesta (CPU, RAM, tiempo
+# por lectura) y guarda capturas a dos anchos. No toca hardware: la ventana se abre sin TrayContext ni firmware.
+# Solo corre en los PR que tocan la pestaña o el banco; el resultado queda como artefacto y en el resumen del trabajo.
+name: Banco de Procesos
+
+on:
+  pull_request:
+    paths:
+      - 'src/Coolant/UI/ProcessesPage.cs'
+      - 'src/Coolant/Platform/AppGroups.cs'
+      - 'src/Coolant/Platform/ProcessTable.cs'
+      - 'src/Coolant/Platform/SystemStats.cs'
+      - 'src/Coolant/Platform/AppInsights.cs'
+      - 'src/Coolant/UI/HomeHero.cs'
+      - 'src/Coolant/MainForm.cs'
+      - 'tools/banco-procesos/**'
+      - '.github/workflows/banco-procesos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  banco:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Compilar y medir
+        run: |
+          dotnet build tools/banco-procesos -c Release -o banco
+          $p = Start-Process -FilePath banco\BancoProcesos.exe -ArgumentList "$pwd\salida" -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "El banco no terminó en 10 min" }
+          Get-Content salida\resultados.md | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content salida\resultados.md
+          # Las capturas también en el registro (base64), para quien no pueda bajar artefactos.
+          foreach ($f in Get-ChildItem salida\*.png) { "PNG $($f.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)))" }
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: banco-procesos
+          path: salida

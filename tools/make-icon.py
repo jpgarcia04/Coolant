@@ -60,9 +60,10 @@ def render(size, top=TOP, bottom=BOTTOM, outline=OUTLINE, mark=False):
         w = s * 0.11
         d.rounded_rectangle([cx - w / 2, cy - s * 0.24, cx + w / 2, cy + s * 0.06], radius=w / 2, fill=(255, 255, 255, 255))
         d.ellipse([cx - w * 0.6, cy + s * 0.11, cx + w * 0.6, cy + s * 0.11 + w * 1.2], fill=(255, 255, 255, 255))
-    elif size >= 32:
-        # ventilador de 3 aspas en blanco
-        R = s * 0.24
+    else:
+        # ventilador de 3 aspas en blanco, en todos los tamaños (antes, por debajo de 32 px solo un brillo, y la barra de
+        # tareas y la bandeja enseñaban una gota distinta de la del menú Inicio). A tamaños pequeños, aspas más grandes.
+        R = s * (0.24 if size >= 32 else 0.29)
         for i in range(3):
             base = math.radians(i * 120 - 90)
             pts = []
@@ -71,13 +72,9 @@ def render(size, top=TOP, bottom=BOTTOM, outline=OUTLINE, mark=False):
                 ang = base + t * math.radians(70)
                 rad = R * (0.25 + 0.75 * math.sin(math.pi * t) ** 0.6) if 0 < t < 1 else R * 0.25
                 pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
-            d.polygon(pts, fill=(255, 255, 255, 240))
-        hub = s * 0.06
+            d.polygon(pts, fill=(255, 255, 255, 240 if size >= 32 else 255))
+        hub = s * (0.06 if size >= 32 else 0.07)
         d.ellipse([cx - hub, cy - hub, cx + hub, cy + hub], fill=(255, 255, 255, 255))
-    else:
-        # a tamaños pequeños, solo un brillo
-        hx, hy, hr = cx - s * 0.12, cy - s * 0.08, s * 0.08
-        d.ellipse([hx - hr, hy - hr * 1.4, hx + hr, hy + hr * 1.4], fill=(255, 255, 255, 220))
     return img.resize((size, size), Image.LANCZOS)
 
 

@@ -303,6 +303,86 @@ internal sealed class HeroView : Control
         }
         DrawHub(g, heat);
         g.DrawImage(_fg, clip, clip, GraphicsUnit.Pixel);
+        DrawHelp(g);
+    }
+
+    // ── Ayuda: un «?» discreto arriba a la derecha; al pasar el ratón enseña qué es cada cosa ──────────────────
+    // Antes era una fila fija de leyenda bajo los medidores. JP la ve todo el día, así que ahora solo sale si se pide.
+    private bool _help;
+    private RectangleF HelpButton => new(Width / Gfx.K - 40, 12, 24, 24);
+    private RectangleF HelpPanel => new(Width / Gfx.K - 40 - 300, 42, 324, 132);
+
+    private void DrawHelp(Graphics g)
+    {
+        var st = g.Save();
+        g.ScaleTransform(Gfx.K, Gfx.K);
+        var b = HelpButton;
+        using (var f = Gfx.F(Gfx.Ui, 13f, FontStyle.Bold))
+        using (var pen = new Pen(_help ? Gfx.Muted : Gfx.Line, 1.2f))
+        {
+            g.DrawEllipse(pen, b);
+            Gfx.Center(g, "?", f, _help ? Gfx.Text : Gfx.Dim, b.X + b.Width / 2, b.Y + 4);
+        }
+        if (_help)
+        {
+            var p = HelpPanel;
+            using (var path = Gfx.Rounded(p, 10))
+            using (var fill = new SolidBrush(Color.FromArgb(240, Gfx.Raised)))
+            using (var line = new Pen(Gfx.Line))
+            {
+                g.FillPath(fill, path);
+                g.DrawPath(line, path);
+            }
+            using var ft = Gfx.F(Gfx.Ui, 12.5f, FontStyle.Bold);
+            using var tb = new SolidBrush(Gfx.Text);
+            var rows = new (string Text, Color Mark, int Kind)[]
+            {
+                ("Arco de color: temperatura (°C)", Gfx.Heat(64), 0),
+                ("Arco fino: uso (%)", Gfx.C(0xC9D0D8), 0),
+                ($"Marca blanca: límite de protección", Color.White, 1),
+                ("La gota se llena con la RAM en uso", Gfx.Frost, 2),
+            };
+            float y = p.Y + 14;
+            foreach (var (text, mark, kind) in rows)
+            {
+                float mx = p.X + 16, my = y + 9;
+                using (var mp = new Pen(mark, kind == 1 ? 2.4f : 3f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    if (kind == 0) g.DrawArc(mp, mx, my - 6, 16, 16, 200, 110);
+                    else if (kind == 1) g.DrawLine(mp, mx + 4, my - 5, mx + 12, my + 3);
+                    else
+                    {
+                        var dst = g.Save();
+                        g.TranslateTransform(mx, my - 9); g.ScaleTransform(.17f, .17f);
+                        using var db = new SolidBrush(Color.FromArgb(150, mark));
+                        g.FillPath(db, Gfx.Drop);
+                        g.Restore(dst);
+                    }
+                g.DrawString(text, ft, tb, p.X + 42, y);
+                y += 27;
+            }
+        }
+        g.Restore(st);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var pt = new PointF(e.X / Gfx.K, e.Y / Gfx.K);
+        bool over = HelpButton.Contains(pt) || _help && HelpPanel.Contains(pt);
+        if (over != _help) SetHelp(over);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_help) SetHelp(false);
+    }
+
+    private void SetHelp(bool on)
+    {
+        _help = on;
+        var r = RectangleF.Union(HelpButton, HelpPanel);
+        Invalidate(Rectangle.Ceiling(new RectangleF(r.X * Gfx.K - 4, r.Y * Gfx.K - 4, r.Width * Gfx.K + 8, r.Height * Gfx.K + 8)));
     }
 
     private static void DrawTurbine(Graphics g, Brush b, float cx, float cy, float r, double angle)

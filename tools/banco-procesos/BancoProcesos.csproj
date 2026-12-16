@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Banco de la pestaña Procesos: NO toca el hardware (ni WMI de Acer, ni EC). Abre la ventana real de Coolant sin
+       TrayContext (sin firmware), mide lo que cuesta la pestaña Procesos (CPU, RAM, tiempo por lectura) y guarda capturas
+       a dos anchos. Lo corre .github/workflows/banco-procesos.yml en un Windows de GitHub en cada PR que la toque. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <AssemblyName>BancoProcesos</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Coolant\Coolant.csproj" />
+  </ItemGroup>
+
+</Project>

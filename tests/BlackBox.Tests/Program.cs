@@ -18,6 +18,7 @@ static class T
         string dir = Path.Combine(Path.GetTempPath(), "coolant-bb-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try { Run(dir); } finally { Directory.Delete(dir, true); }
+        Streaks();
         Console.WriteLine(fails == 0 ? "\nTodo bien." : $"\n{fails} fallos.");
         return fails == 0 ? 0 : 1;
     }
@@ -137,5 +138,26 @@ static class T
         string csv = HistoryCsv.Build(rows.Take(2).ToList(), p => "Equilibrado");
         var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Check(lines.Length == 3 && lines[0].StartsWith("hora;cpu_c;") && lines[1].Split(';').Length == 15, "CSV: cabecera y 15 columnas por fila");
+    }
+
+    // ── Ratos en el límite (pestaña Historial) ──────────────────
+    static void Streaks()
+    {
+        uint t0 = (uint)new DateTimeOffset(T0).ToUnixTimeSeconds();
+        BlackBoxRecord R(int i, int cpu) => new(t0 + (uint)(i * 10), cpu == -1 ? BlackBoxRecord.None : (byte)cpu, 50, 10, 50,
+            BlackBoxRecord.NoRpm, BlackBoxRecord.NoRpm, BlackBoxRecord.None, BlackBox.FanAuto, BlackBoxRecord.None, 0);
+        var rows = new[] { R(0, 70), R(1, 92), R(2, 95), R(3, 80), R(4, 91), R(5, 75) };
+        var (n, longest) = HotStreaks.Cpu(rows, 0, 90, 45);
+        Check(n == 2 && longest == 20, $"dos picos, el más largo ≤20 s ({n}, {longest} s)");
+        (n, longest) = HotStreaks.Cpu(rows, 3, 90, 45);
+        Check(n == 1 && longest == 10, $"desde una fila: solo cuenta lo de después ({n}, {longest} s)");
+        rows = [R(0, 92), R(10, 93)]; // 100 s entre las dos: hueco
+        (n, longest) = HotStreaks.Cpu(rows, 0, 90, 45);
+        Check(n == 2 && longest == 10, $"un hueco corta el rato ({n}, {longest} s)");
+        rows = [R(0, 92), R(1, -1), R(2, 93)];
+        (n, _) = HotStreaks.Cpu(rows, 0, 90, 45);
+        Check(n == 2, $"una fila sin temperatura también lo corta ({n})");
+        (n, longest) = HotStreaks.Cpu([R(0, 60), R(1, 89)], 0, 90, 45);
+        Check(n == 0 && longest == 0, "sin llegar a 90 °C: nada");
     }
 }

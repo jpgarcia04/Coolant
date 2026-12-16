@@ -23,6 +23,9 @@ internal static class Num
     /// <summary>Un decimal con el separador del usuario: 15,8 (o 15.8).</summary>
     public static string Dec1(double value) => value.ToString("F1", Format);
 
+    /// <summary>Dos decimales con el separador del usuario: 1,25.</summary>
+    public static string Dec2(double value) => value.ToString("F2", Format);
+
     private static string UserDecimalSeparator()
     {
         var buffer = new char[8];

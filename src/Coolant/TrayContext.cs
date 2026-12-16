@@ -230,6 +230,7 @@ internal sealed class TrayContext : ApplicationContext
             FanWatchdog.Log(CallStats.TakeSummary());
             if (_settings.BlackBox) FanWatchdog.Log(_blackBox.TakeSummary());
             if (_form.TakeFrameStats() is string frames) FanWatchdog.Log(frames);
+            if (_form.TakeProcessStats() is string procs) FanWatchdog.Log(procs);
         };
         _statsTimer.Start();
         _hookRefresh.Tick += (_, _) =>
@@ -334,15 +335,22 @@ internal sealed class TrayContext : ApplicationContext
     /// Un solo recorrido de procesos por lectura (ya se hacía para NitroSense): mira si la ventana de NitroSense está
     /// abierta y, si no lo está y el perfil por app está activado, le pasa los procesos a las reglas. Los nombres salen
     /// de la instantánea de Windows sin abrir los procesos; solo se abren (tiempo de CPU) los de reglas con uso mínimo.
+    /// Las reglas solo se miran cada <see cref="AdvisorScanEvery"/> (con la ventana abierta hay una lectura cada 2 s, y
+    /// una sugerencia no necesita más): el resto de veces no se montan las tablas de procesos.
     /// </summary>
+    private static readonly TimeSpan AdvisorScanEvery = TimeSpan.FromSeconds(10);
+    private DateTime _lastAdvisorScan;
+
     private bool ScanProcesses()
     {
         var all = Process.GetProcesses();
         try
         {
+            var now = DateTime.Now;
+            bool advise = _settings.ProfileSuggestions && !_suspended && now - _lastAdvisorScan >= AdvisorScanEvery;
             bool open = false;
-            var byName = new Dictionary<string, List<int>>();
-            var byPid = new Dictionary<int, Process>();
+            var byName = advise ? new Dictionary<string, List<int>>() : null;
+            var byPid = advise ? new Dictionary<int, Process>() : null;
             foreach (var p in all)
             {
                 try
@@ -350,6 +358,7 @@ internal sealed class TrayContext : ApplicationContext
                     string name = p.ProcessName;
                     if (!open && name.Contains("NitroSense", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero)
                         open = true;
+                    if (byName is null || byPid is null) continue;
                     string key = name.ToLowerInvariant();
                     if (!byName.TryGetValue(key, out var pids)) byName[key] = pids = [];
                     pids.Add(p.Id);
@@ -357,10 +366,11 @@ internal sealed class TrayContext : ApplicationContext
                 }
                 catch (InvalidOperationException) { } // el proceso terminó mientras mirábamos
             }
-            if (open || !_settings.ProfileSuggestions || _suspended) return open;
+            if (open || byName is null || byPid is null) return open;
+            _lastAdvisorScan = now;
 
             ReloadRules(notify: true);
-            _advisor.SampleProcesses(DateTime.Now, byName, pid =>
+            _advisor.SampleProcesses(now, byName, pid =>
             {
                 try { return byPid.TryGetValue(pid, out var proc) ? proc.TotalProcessorTime : null; }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
