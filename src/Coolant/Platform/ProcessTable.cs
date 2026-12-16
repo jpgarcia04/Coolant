@@ -35,13 +35,13 @@ internal sealed unsafe class ProcessTable : IDisposable
     public bool Sample()
     {
         Samples.Clear();
-        if (_buffer is null) Grow(512 * 1024);
+        if (_buffer is null) Grow(192 * 1024); // crece a lo justo (+32 KB) si no cabe: con ~300 procesos son ~350 KB
         int status = 0;
         for (int attempt = 0; attempt < 4; attempt++)
         {
             status = NtQuerySystemInformation(SystemProcessInformation, _buffer, _bufferSize, out int needed);
             if (status != StatusInfoLengthMismatch) break;
-            Grow(needed + 64 * 1024); // margen: entre una llamada y otra pueden aparecer procesos
+            Grow(needed + 32 * 1024); // margen: entre una llamada y otra pueden aparecer procesos
         }
         if (status != 0) return false;
 
