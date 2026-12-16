@@ -151,9 +151,15 @@ internal sealed unsafe class ProcessTable : IDisposable
         Bitmap? bmp = null;
         try
         {
-            // El icono que enseña el Explorador para ese ejecutable. El HICON se suelta al momento; queda un mapa de bits de 4 KB.
-            using var ico = Icon.ExtractAssociatedIcon(path);
-            if (ico is not null) bmp = ico.ToBitmap();
+            // El primer icono del ejecutable, leído de sus recursos con ExtractIconEx (sin la capa del Explorador:
+            // Icon.ExtractAssociatedIcon subía ~4 MB la RAM privada en el banco). El HICON se suelta al momento; queda
+            // un mapa de bits de 32 px (4 KB).
+            IntPtr large = IntPtr.Zero;
+            if (ExtractIconExW(path, 0, &large, null, 1) > 0 && large != IntPtr.Zero)
+            {
+                try { using var ico = Icon.FromHandle(large); bmp = ico.ToBitmap(); }
+                finally { DestroyIcon(large); }
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
         _icons[path] = bmp;
@@ -191,6 +197,8 @@ internal sealed unsafe class ProcessTable : IDisposable
     private const long WsExToolWindow = 0x80;
     private const uint DwmwaCloaked = 14;
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint ExtractIconExW(string file, int index, IntPtr* large, IntPtr* small, uint count);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
     [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int cls, byte* buffer, int length, out int returned);
     [DllImport("user32.dll")] private static extern int EnumWindows(delegate* unmanaged<IntPtr, IntPtr, int> callback, IntPtr state);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
