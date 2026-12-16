@@ -35,7 +35,7 @@ static class T
             P[i] = P[i] with { PrivateBytes = mb * MB };
         }
         public AppSnapshot Run(AppGrouper g, long wall, AppSort sort = AppSort.Memory, int max = 15, IReadOnlyDictionary<int, double>? gpu = null) =>
-            g.Update(P, wall, Windows.Contains, s => Paths.GetValueOrDefault(s.Pid), path => path.EndsWith("claude.exe") ? "Claude" : null, gpu, sort, max);
+            g.Update(P, wall, Windows.Contains, s => Paths.GetValueOrDefault(s.Pid), (path, _) => path.EndsWith("claude.exe") ? "Claude" : null, gpu, sort, max);
     }
 
     static AppGroup? Find(AppSnapshot s, string key) => s.Apps.FirstOrDefault(a => a.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
@@ -146,7 +146,7 @@ static class T
 
         // Un ciclo de pids (datos raros) no cuelga
         var cyc = new List<ProcSample> { new(10, 11, "a.exe", 1, 5, 0, MB), new(11, 10, "b.exe", 1, 5, 0, MB) };
-        var sc2 = new AppGrouper(4, @"C:\Windows").Update(cyc, 0, _ => false, _ => null, _ => null, null, AppSort.Memory, 15);
+        var sc2 = new AppGrouper(4, @"C:\Windows").Update(cyc, 0, _ => false, _ => null, (_, _) => null, null, AppSort.Memory, 15);
         Check(sc2 is not null, "ciclo de padres: no se cuelga");
 
         Check(AppGrouper.Pretty("brave.exe") == "Brave", "nombre por defecto sin .exe");

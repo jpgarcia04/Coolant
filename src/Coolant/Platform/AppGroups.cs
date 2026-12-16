@@ -87,7 +87,7 @@ public sealed class AppGrouper
     private sealed class Acc
     {
         public string RootName = "";
-        public int RootPid;
+        public int RootPid, WindowPid;
         public long RootCreate;
         public int Count;
         public double Cpu, Gpu;
@@ -105,10 +105,11 @@ public sealed class AppGrouper
     /// <param name="wall">Reloj monótono en unidades de 100 ns (para el tiempo entre muestras).</param>
     /// <param name="hasWindow">¿El proceso tiene una ventana de app visible?</param>
     /// <param name="path">Ruta del ejecutable (null si no se pudo leer). Solo se pide para las raíces que pueden salir.</param>
-    /// <param name="displayName">Nombre para enseñar de una raíz (descripción del ejecutable); null = el nombre del archivo.</param>
+    /// <param name="displayName">Nombre para enseñar: (ruta del ejecutable, pid con ventana o 0) → descripción del ejecutable o,
+    /// si es genérica («Electron»), el título de su ventana; null = el nombre del archivo.</param>
     /// <param name="gpuByPid">% de GPU por proceso, si lo hay.</param>
     public AppSnapshot Update(IReadOnlyList<ProcSample> procs, long wall, Func<int, bool> hasWindow,
-        Func<ProcSample, string?> path, Func<string, string?> displayName, IReadOnlyDictionary<int, double>? gpuByPid,
+        Func<ProcSample, string?> path, Func<string, int, string?> displayName, IReadOnlyDictionary<int, double>? gpuByPid,
         AppSort sort, int max)
     {
         double elapsed = _prevWall < 0 ? 0 : wall - _prevWall;
@@ -154,7 +155,7 @@ public sealed class AppGrouper
             g.Cpu += cpu;
             g.Bytes += p.PrivateBytes;
             g.Handles += p.Handles;
-            if (windows[i]) g.HasWindow = true;
+            if (windows[i] && !g.HasWindow) { g.HasWindow = true; g.WindowPid = p.Pid; }
             if (gpuByPid is not null && gpuByPid.TryGetValue(p.Pid, out double gpu)) { g.Gpu += gpu; g.AnyGpu = true; }
         }
         (_prevCpu, _nextCpu) = (_nextCpu, _prevCpu);
@@ -186,7 +187,7 @@ public sealed class AppGrouper
                 hiddenCpu += g.Cpu; hiddenBytes += g.Bytes; hiddenCount += g.Count;
                 continue;
             }
-            string name = (exe is null ? null : displayName(exe)) is { Length: > 0 } d ? d : Pretty(g.RootName);
+            string name = (exe is null ? null : displayName(exe, g.WindowPid)) is { Length: > 0 } d ? d : Pretty(g.RootName);
             apps.Add(new AppGroup(key, name, g.Count, g.Cpu, g.Bytes, g.AnyGpu ? Math.Min(100, g.Gpu) : null, g.HasWindow, g.Handles, exe));
         }
         // Los que ya no existen dejan de contar como "mostrados".

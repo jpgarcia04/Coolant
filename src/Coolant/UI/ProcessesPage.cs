@@ -26,6 +26,7 @@ internal sealed class ProcessesPage
 
     private readonly Action _invalidate;
     private readonly LeakWatch _leaks = new();
+    private readonly HashSet<string> _noPath = new(StringComparer.OrdinalIgnoreCase); // para apuntarlo una sola vez
     private readonly HeatCulprit _heat = new();
     private HeatCulprit.Result? _culprit;
     // Temperaturas de la última lectura de la ventana (las pone MainForm; no se consulta nada nuevo).
@@ -107,7 +108,10 @@ internal sealed class ProcessesPage
                 // Iconos: como mucho 4 nuevos por lectura (leer uno tarda unos ms), solo de las que se ven.
                 int loaded = 0;
                 foreach (var a in _snap.Apps.Take(MaxRows))
-                    if (a.Path is string ap && t.LoadIcon(ap) && ++loaded >= 4) break;
+                {
+                    if (a.Path is null) { if (_noPath.Add(a.Key)) FanWatchdog.Log($"procesos: no se pudo leer la ruta de {a.Key} (sin icono)"); continue; }
+                    if (t.LoadIcon(a.Path) && ++loaded >= 4) break;
+                }
                 _culprit = _snap.CpuReady ? _heat.Update(_snap.Apps, CpuTemp, GpuTemp, CpuTotal, GpuTotal) : null;
             }
         }

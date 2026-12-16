@@ -24,6 +24,7 @@ internal sealed unsafe class ProcessTable : IDisposable
     private readonly Dictionary<(int, long), string?> _paths = new();
     private readonly Dictionary<string, string?> _descriptions = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<int> _windowPids = new();
+    private readonly Dictionary<int, IntPtr> _windowOf = new(); // primera ventana de app de cada proceso (para su título)
     private readonly List<(int, long)> _stale = new();
 
     public List<ProcSample> Samples { get; } = new(400);
@@ -83,7 +84,8 @@ internal sealed unsafe class ProcessTable : IDisposable
     public void RefreshWindows()
     {
         _windowPids.Clear();
-        var handle = GCHandle.Alloc(_windowPids);
+        _windowOf.Clear();
+        var handle = GCHandle.Alloc(this);
         try { EnumWindows(&OnWindow, GCHandle.ToIntPtr(handle)); }
         finally { handle.Free(); }
     }
@@ -99,7 +101,7 @@ internal sealed unsafe class ProcessTable : IDisposable
         if (DwmGetWindowAttribute(hwnd, DwmwaCloaked, &cloaked, sizeof(int)) == 0 && cloaked != 0) return 1;
         uint pid;
         GetWindowThreadProcessId(hwnd, &pid);
-        if (GCHandle.FromIntPtr(state).Target is HashSet<int> set) set.Add((int)pid);
+        if (GCHandle.FromIntPtr(state).Target is ProcessTable t && t._windowPids.Add((int)pid)) t._windowOf[(int)pid] = hwnd;
         return 1;
     }
 
@@ -128,14 +130,30 @@ internal sealed unsafe class ProcessTable : IDisposable
         return path;
     }
 
-    /// <summary>Descripción del ejecutable ("Brave Browser", "Claude"), una vez por ejecutable.</summary>
-    public string? Describe(string path)
+    // Descripciones que no dicen qué app es: las de Electron sin personalizar (GitHub Desktop sale como «Electron»,
+    // también en el Administrador de tareas).
+    private static readonly HashSet<string> GenericDescriptions = new(StringComparer.OrdinalIgnoreCase) { "Electron", "Chromium", "Node.js" };
+
+    /// <summary>
+    /// Nombre de la app: la descripción del ejecutable ("Brave Browser", "Claude"), una vez por ejecutable. Si es genérica
+    /// («Electron»), el título de su ventana si es corto ("GitHub Desktop"); si no, null (se usa el nombre del archivo).
+    /// </summary>
+    public string? Describe(string path, int windowPid)
     {
-        if (_descriptions.TryGetValue(path, out var d)) return d;
-        try { d = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim(); }
-        catch (Exception ex) when (ex is FileNotFoundException or IOException or UnauthorizedAccessException or ArgumentException) { d = null; }
-        _descriptions[path] = d;
-        return d;
+        if (!_descriptions.TryGetValue(path, out var d))
+        {
+            try { d = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim(); }
+            catch (Exception ex) when (ex is FileNotFoundException or IOException or UnauthorizedAccessException or ArgumentException) { d = null; }
+            _descriptions[path] = d;
+        }
+        if (d is { Length: > 0 } && !GenericDescriptions.Contains(d)) return d;
+        if (windowPid != 0 && _windowOf.TryGetValue(windowPid, out var hwnd))
+        {
+            char* buf = stackalloc char[64];
+            int n = GetWindowTextW(hwnd, buf, 64);
+            if (n is > 0 and <= 40) return new string(buf, 0, n);
+        }
+        return null;
     }
 
     // Iconos de las apps de la lista: uno por ejecutable, a 32 px, leído la primera vez que la app sale en pantalla.
@@ -155,11 +173,16 @@ internal sealed unsafe class ProcessTable : IDisposable
             // Icon.ExtractAssociatedIcon subía ~4 MB la RAM privada en el banco). El HICON se suelta al momento; queda
             // un mapa de bits de 32 px (4 KB).
             IntPtr large = IntPtr.Zero;
-            if (ExtractIconExW(path, 0, &large, null, 1) > 0 && large != IntPtr.Zero)
+            uint id = 0;
+            if (ExtractIconExW(path, 0, &large, null, 1) == 0 || large == IntPtr.Zero)
+                // Otra forma de leer los recursos (la que usa el Explorador por debajo), por si la primera no da nada.
+                PrivateExtractIconsW(path, 0, 32, 32, &large, &id, 1, 0);
+            if (large != IntPtr.Zero)
             {
                 try { using var ico = Icon.FromHandle(large); bmp = ico.ToBitmap(); }
                 finally { DestroyIcon(large); }
             }
+            else Coolant.Hardware.FanWatchdog.Log($"procesos: sin icono para {path} (error {Marshal.GetLastPInvokeError()})");
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
         _icons[path] = bmp;
@@ -180,7 +203,7 @@ internal sealed unsafe class ProcessTable : IDisposable
         _bufferSize = 0;
         Samples.Clear();
         Samples.TrimExcess();
-        _names.Clear(); _namesNext.Clear(); _paths.Clear(); _descriptions.Clear(); _windowPids.Clear();
+        _names.Clear(); _namesNext.Clear(); _paths.Clear(); _descriptions.Clear(); _windowPids.Clear(); _windowOf.Clear();
         foreach (var b in _icons.Values) b?.Dispose();
         _icons.Clear();
     }
@@ -199,6 +222,9 @@ internal sealed unsafe class ProcessTable : IDisposable
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint ExtractIconExW(string file, int index, IntPtr* large, IntPtr* small, uint count);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint PrivateExtractIconsW(string file, int index, int cx, int cy, IntPtr* icons, uint* ids, uint count, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(IntPtr hwnd, char* text, int max);
     [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int cls, byte* buffer, int length, out int returned);
     [DllImport("user32.dll")] private static extern int EnumWindows(delegate* unmanaged<IntPtr, IntPtr, int> callback, IntPtr state);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
