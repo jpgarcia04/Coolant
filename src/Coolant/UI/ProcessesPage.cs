@@ -104,6 +104,10 @@ internal sealed class ProcessesPage
                 double now = _clock.Elapsed.TotalSeconds;
                 _leaks.Update(now, _snap.Apps.Take(40).Select(a => (a.Key, a.PrivateBytes, a.Handles))
                     .Concat((_snap.Watched ?? []).Select(w => ("watch:" + w.Name, w.PrivateBytes, w.Handles))));
+                // Iconos: como mucho 4 nuevos por lectura (leer uno tarda unos ms), solo de las que se ven.
+                int loaded = 0;
+                foreach (var a in _snap.Apps.Take(MaxRows))
+                    if (a.Path is string ap && t.LoadIcon(ap) && ++loaded >= 4) break;
                 _culprit = _snap.CpuReady ? _heat.Update(_snap.Apps, CpuTemp, GpuTemp, CpuTotal, GpuTotal) : null;
             }
         }
@@ -142,9 +146,6 @@ internal sealed class ProcessesPage
     }
 
     // ── Dibujo ────────────────────────────────────────────────────────────────────
-
-    private static readonly Color[] Badges =
-        [Gfx.C(0x4FD8EB), Gfx.C(0xFFB547), Gfx.C(0xB59CFF), Gfx.C(0x6FDB8F), Gfx.C(0xFF7AA8), Gfx.C(0xFF8A4C), Gfx.C(0x7AA8FF)];
 
     private static readonly Color Warn = Gfx.Heat(100);
 
@@ -286,19 +287,28 @@ internal sealed class ProcessesPage
             float y = listTop + i * rowH, cy = y + rowH / 2;
             if (i > 0) using (var lp = new Pen(Color.FromArgb(120, Gfx.Line))) g.DrawLine(lp, card.X + pad, y, card.Right - pad, y);
 
-            // Monograma
-            float bs = Math.Min(compact ? 22 : 26, rowH - 10);
+            // Icono real de la app; si no tiene (o aún no se cargó), su inicial en gris, sin colores (menos ruido).
+            float bs = Math.Min(compact ? 20 : 24, rowH - 10);
             var badge = new RectangleF(card.X + pad, cy - bs / 2, bs, bs);
-            var bc = Badges[(int)((uint)StableHash(a.Key) % Badges.Length)];
-            using (var bp = Gfx.Rounded(badge, 6))
-            using (var bf = new SolidBrush(Color.FromArgb(38, bc)))
-            using (var bl = new Pen(Color.FromArgb(110, bc)))
+            if (a.Path is string ip && _table?.IconOf(ip) is Bitmap icon)
             {
-                g.FillPath(bf, bp);
-                g.DrawPath(bl, bp);
+                var im = g.InterpolationMode;
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(icon, badge);
+                g.InterpolationMode = im;
             }
-            string letter = a.Name.Length > 0 ? char.ToUpperInvariant(a.Name[0]).ToString() : "?";
-            Gfx.Center(g, letter, fsm, bc, badge.X + bs / 2, cy - 7);
+            else
+            {
+                using (var bp = Gfx.Rounded(badge, 6))
+                using (var bf = new SolidBrush(Gfx.Raised))
+                using (var bl = new Pen(Gfx.Line))
+                {
+                    g.FillPath(bf, bp);
+                    g.DrawPath(bl, bp);
+                }
+                string letter = a.Name.Length > 0 ? char.ToUpperInvariant(a.Name[0]).ToString() : "?";
+                Gfx.Center(g, letter, fsm, Gfx.Muted, badge.X + bs / 2, cy - 7);
+            }
 
             // Nombre, número de procesos y la etiqueta: calienta / fuga / en segundo plano
             float nx = badge.Right + 12, nmax = cols.Cpu - 12 - nx;
@@ -382,16 +392,5 @@ internal sealed class ProcessesPage
     {
         double mb = bytes / (1024.0 * 1024);
         return mb < 1000 ? Num.Dec1(mb) + " MB" : Num.Dec2(mb / 1024) + " GB";
-    }
-
-    /// <summary>Hash estable entre ejecuciones (string.GetHashCode cambia en cada arranque): el color de cada app no salta.</summary>
-    private static int StableHash(string s)
-    {
-        unchecked
-        {
-            int h = 23;
-            foreach (char ch in s.ToLowerInvariant()) h = h * 31 + ch;
-            return h;
-        }
     }
 }

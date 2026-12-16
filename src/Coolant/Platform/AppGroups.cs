@@ -11,7 +11,7 @@ public readonly record struct ProcSample(int Pid, int ParentPid, string Name, in
 
 /// <summary>Una fila de la pestaña Procesos: una app con todos sus procesos sumados, como «Claude (13)».</summary>
 public sealed record AppGroup(string Key, string Name, int Count, double Cpu, long PrivateBytes, double? Gpu, bool HasWindow,
-    long Handles = 0);
+    long Handles = 0, string? Path = null);
 
 /// <summary>Un proceso vigilado aunque esté escondido (servicios de Acer, wlanext.exe): ya tuvieron fugas en este portátil.</summary>
 public sealed record WatchedProc(string Name, long PrivateBytes, long Handles, int Count);
@@ -187,7 +187,7 @@ public sealed class AppGrouper
                 continue;
             }
             string name = (exe is null ? null : displayName(exe)) is { Length: > 0 } d ? d : Pretty(g.RootName);
-            apps.Add(new AppGroup(key, name, g.Count, g.Cpu, g.Bytes, g.AnyGpu ? Math.Min(100, g.Gpu) : null, g.HasWindow, g.Handles));
+            apps.Add(new AppGroup(key, name, g.Count, g.Cpu, g.Bytes, g.AnyGpu ? Math.Min(100, g.Gpu) : null, g.HasWindow, g.Handles, exe));
         }
         // Los que ya no existen dejan de contar como "mostrados".
         _backgroundShown.RemoveWhere(k => !_groups.ContainsKey(k));

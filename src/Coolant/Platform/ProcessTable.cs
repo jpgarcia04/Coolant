@@ -138,6 +138,28 @@ internal sealed unsafe class ProcessTable : IDisposable
         return d;
     }
 
+    // Iconos de las apps de la lista: uno por ejecutable, a 32 px, leído la primera vez que la app sale en pantalla.
+    private readonly Dictionary<string, Bitmap?> _icons = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Icono ya cargado (null si aún no se cargó o el ejecutable no tiene).</summary>
+    public Bitmap? IconOf(string path) => _icons.GetValueOrDefault(path);
+
+    /// <summary>Carga el icono si no se intentó ya. true si hizo trabajo (para repartir la carga: unos pocos por lectura).</summary>
+    public bool LoadIcon(string path)
+    {
+        if (_icons.ContainsKey(path)) return false;
+        Bitmap? bmp = null;
+        try
+        {
+            // El icono que enseña el Explorador para ese ejecutable. El HICON se suelta al momento; queda un mapa de bits de 4 KB.
+            using var ico = Icon.ExtractAssociatedIcon(path);
+            if (ico is not null) bmp = ico.ToBitmap();
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
+        _icons[path] = bmp;
+        return true;
+    }
+
     private void Grow(int size)
     {
         if (_buffer is not null) NativeMemory.Free(_buffer);
@@ -153,6 +175,8 @@ internal sealed unsafe class ProcessTable : IDisposable
         Samples.Clear();
         Samples.TrimExcess();
         _names.Clear(); _namesNext.Clear(); _paths.Clear(); _descriptions.Clear(); _windowPids.Clear();
+        foreach (var b in _icons.Values) b?.Dispose();
+        _icons.Clear();
     }
 
     // Diseño de SYSTEM_PROCESS_INFORMATION en x64 (el mismo desde Vista): 0x00 NextEntryOffset, 0x08
