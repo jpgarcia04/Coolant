@@ -104,7 +104,7 @@ internal sealed class ProcessesPage
                 double now = _clock.Elapsed.TotalSeconds;
                 _leaks.Update(now, _snap.Apps.Take(40).Select(a => (a.Key, a.PrivateBytes, a.Handles))
                     .Concat((_snap.Watched ?? []).Select(w => ("watch:" + w.Name, w.PrivateBytes, w.Handles))));
-                _culprit = _snap.CpuReady ? _heat.Update(_snap.Apps, CpuTemp, GpuTemp) : null;
+                _culprit = _snap.CpuReady ? _heat.Update(_snap.Apps, CpuTemp, GpuTemp, CpuTotal, GpuTotal) : null;
             }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or System.ComponentModel.Win32Exception)

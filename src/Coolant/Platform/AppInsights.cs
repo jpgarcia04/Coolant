@@ -75,25 +75,30 @@ public sealed class LeakWatch
 public sealed class HeatCulprit
 {
     public const int CpuHot = 75, GpuHot = 70, Margin = 5;
-    public const double MinCpuShare = 8, MinGpuShare = 15;
+    // La app tiene que llevarse un buen trozo: ≥15 % del equipo y al menos un tercio del uso total. Con 8 % salía
+    // «Calentando: Ollama · CPU 9 %» con la CPU al 43 % (visto por JP el 2026-12-16): eso no es «la que calienta».
+    public const double MinCpuShare = 15, MinGpuShare = 15, MinOfTotal = 1 / 3.0;
     private bool _cpuHot, _gpuHot;
 
     public sealed record Result(string Key, string Name, bool Gpu, double Share, double Temp);
 
-    public Result? Update(IReadOnlyList<AppGroup> apps, double? cpuTemp, double? gpuTemp)
+    /// <param name="cpuTotal">Uso total de CPU del equipo (%), como el Inicio; null si no se sabe.</param>
+    /// <param name="gpuTotal">Uso total de la GPU (%); null si no se sabe.</param>
+    public Result? Update(IReadOnlyList<AppGroup> apps, double? cpuTemp, double? gpuTemp, double? cpuTotal = null, double? gpuTotal = null)
     {
+        double needCpu = Math.Max(MinCpuShare, (cpuTotal ?? 0) * MinOfTotal), needGpu = Math.Max(MinGpuShare, (gpuTotal ?? 0) * MinOfTotal);
         _cpuHot = cpuTemp is double c && (c >= CpuHot || _cpuHot && c >= CpuHot - Margin);
         _gpuHot = gpuTemp is double g && g > 0 && (g >= GpuHot || _gpuHot && g >= GpuHot - Margin);
         if (_gpuHot)
         {
             AppGroup? top = null;
-            foreach (var a in apps) if (a.Gpu is double v && v >= MinGpuShare && (top is null || v > top.Gpu)) top = a;
+            foreach (var a in apps) if (a.Gpu is double v && v >= needGpu && (top is null || v > top.Gpu)) top = a;
             if (top is not null) return new Result(top.Key, top.Name, true, top.Gpu!.Value, gpuTemp!.Value);
         }
         if (_cpuHot)
         {
             AppGroup? top = null;
-            foreach (var a in apps) if (a.Cpu >= MinCpuShare && (top is null || a.Cpu > top.Cpu)) top = a;
+            foreach (var a in apps) if (a.Cpu >= needCpu && (top is null || a.Cpu > top.Cpu)) top = a;
             if (top is not null) return new Result(top.Key, top.Name, false, top.Cpu, cpuTemp!.Value);
         }
         return null;

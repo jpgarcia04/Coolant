@@ -195,8 +195,12 @@ static class T
         Check(hc.Update(apps, 80, 60) is { Key: "fc26.exe", Gpu: false }, "GPU fresca y CPU caliente: el que más CPU usa");
         Check(hc.Update(apps, 72, 0) is { Gpu: false }, "GPU en reposo (0 °C) no cuenta; CPU 72 sigue por histéresis");
         Check(hc.Update(apps, 65, 0) is null, "todo fresco: se apaga");
-        Check(new HeatCulprit().Update(new List<AppGroup> { new("a", "A", 1, 3, MB, null, true) }, 90, null) is null,
-            "caliente pero ninguna app usa ≥8 % de CPU: no se señala a nadie");
+        Check(new HeatCulprit().Update(new List<AppGroup> { new("a", "A", 1, 9, MB, null, true) }, 90, null, 43) is null,
+            "caso de JP: CPU al 43 % y la app con 9 %: no se señala a nadie");
+        Check(new HeatCulprit().Update(new List<AppGroup> { new("a", "A", 1, 20, MB, null, true) }, 90, null, 80) is null,
+            "20 % con la CPU al 80 %: menos de un tercio, no se señala");
+        Check(new HeatCulprit().Update(new List<AppGroup> { new("a", "A", 1, 30, MB, null, true) }, 90, null, 80) is { Key: "a" },
+            "30 % con la CPU al 80 %: sí");
 
         Console.WriteLine(fails == 0 ? "\nTodo bien." : $"\n{fails} fallos.");
         Environment.Exit(fails == 0 ? 0 : 1);
