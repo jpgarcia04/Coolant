@@ -1,6 +1,6 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-15 (revisión de la app, picos de CPU al abrir EA FC y 1.4.0 en PR: 100 % en el límite).
+Última actualización: 2026-12-24 (plan multimarca y sondeo de Lenovo; antes, 2026-12-15: revisión de la app, picos de CPU al abrir EA FC y 1.4.0 en PR: 100 % en el límite).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
@@ -12,6 +12,7 @@ Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué medicio
 
 ### Qué cambió
 
+- 2026-12-24: plan multimarca y sondeo de solo lectura para Lenovo. La app no cambia.
 - 2026-12-15: picos de CPU al abrir EA FC y, en la 1.4.0, ventiladores al 100 % en el límite (PR 21).
 - 2026-12-13: 1.3.0 probada y publicada.
 
@@ -21,6 +22,7 @@ Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué medicio
 - Probar en uso normal lo de la 1.3.0, la animación de arranque, el editor de curvas y las
   sugerencias de perfil (Pendiente 7, 8, 9 y 14).
 - Correr el script 08 de solo lectura (Pendiente 2).
+- Pasar el sondeo de Lenovo a su amigo y devolver el .zip (Pendiente 16).
 
 ### Espera a un agente
 
@@ -214,6 +216,7 @@ dotnet run -c Release
   - **1.4.0 en PR 21: en el límite, ventiladores al 100 %.** `ManualTempCheck` pasa a tener estados (Ok, TooHot, Hold, Cooled, Unknown) y `AtLimit`: a 90 °C CPU u 85 °C GPU, `FanGuard` pone `SetGamingFanSpeed` al 100 % en los dos ventiladores (ya están en manual; misma escritura que usan las curvas y el barrido 13) y se queda así hasta CPU <80 °C y GPU <75 °C; entonces vuelve a la última velocidad pedida. Mientras está en el límite, `SetSpeeds` (deslizador de Manual o curva) solo apunta la velocidad. Sigue volviendo a automático si el 100 % falla (y si eso también falla, la siguiente lectura lo reintenta), si faltan temperaturas dos lecturas seguidas o al salir/suspender; con el EC sospechoso no sale del 100 % (el fresco no es fiable). Manual heredado al arrancar (`AdoptManual`, velocidad desconocida) se queda al 100 % al bajar. Textos de la ventana, del editor de curvas («100 %» en la zona roja), README, CHANGELOG y curvas.md 6.3 corregidos; `coolant.log` apunta «límite de temperatura ... ventiladores al 100 %» y «bajó del límite». Probado aquí: compila sin avisos y pasan las 4 baterías (FanCurve 51 con 15 nuevas de `ManualTempCheck`, FanEditor 28, ProfileAdvisor 27, BlackBox 24). La parte de `FanGuard` que escribe no tiene pruebas sin hardware (depende de WMI). **Falta probar en el portátil:** curva Equilibrada o Agresiva + abrir FC (o una carga de CPU) y ver en `coolant.log` el paso al 100 %, ~7000 RPM en la ventana y la vuelta a la curva al bajar de 80 °C; Manual al 50 % igual; RAM y arranque como la 1.3.
   - Visto también en ese registro: tras pasar de Rendimiento a Equilibrado (16:13:33, hueco de 5 s en el registro) los ventiladores marcaron 0-350 RPM unos 4-6 s con la CPU a 82-84 °C y al 100 %, y luego ~2000 RPM durante 15 s. No se sabe si fue un cambio de perfil o una suspensión corta; si se repite, mirar si cambiar de perfil con carga para los ventiladores un momento.
   - Otras mejoras apuntadas (por prioridad, ninguna urgente): sacar de `TrayContext` (1191 líneas) la lógica de protección de los ventiladores a una clase con pruebas, como ya se hizo con `ManualTempCheck`; `ScanProcesses` crea ~300 objetos `Process` cada 2 s con la ventana abierta (se podría espaciar); animación a 30 fps con batería; en Historial, decir cuánto duró cada rato por encima de 90 °C para que un pico de segundos no parezca un problema.
+- 2026-12-24: **multimarca, primera etapa** (pedido por JP para el portátil gaming Lenovo de un amigo; modelo sin confirmar). Plan en [propuestas/multimarca.md](propuestas/multimarca.md): un solo `.exe` que detecta la marca, con `ILaptopHardware` y capacidades. Sondeo de solo lectura en `scripts/probe/lenovo/`, con lista cerrada de métodos y sin datos personales; pruebas simuladas en `tests/SondeoLenovo.Tests`. **Sin probar en un Lenovo real.** No se ha tocado `src/`.
 
 ## Pendiente
 
@@ -232,6 +235,7 @@ dotnet run -c Release
 13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
 14. **1.3.0: probada (RAM y arranque) y publicada (2026-12-13).** Queda por comprobar en uso normal: Con la ventana cerrada, calentar (jugar) y ver cambiar la gota y las líneas `bandeja:` del log; al abrir la ventana vuelve a la normal; la opción del menú la apaga; RAM y arranque como la 1.2.
 15. Picos de CPU al abrir FC: JP compara HWiNFO64 con Coolant (ver Hecho, 2026-12-15) y prueba la 1.4.0 (PR 21: ventiladores al 100 % en el límite).
+16. **Lenovo:** esperar el modelo y el .zip del sondeo del amigo de JP. Con eso, decidir qué funciones caben. Separar la parte de Acer (etapa 2 del plan) solo después de cerrar la 1.4.0.
 
 ## Decisiones
 

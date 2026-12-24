@@ -13,6 +13,8 @@ Ninguno de estos scripts cambia nada del hardware: no llaman a métodos `Set*`, 
 | `12-registrar-curva-fabrica.ps1` | Registra cada 2 s temperaturas, RPM, perfil, modo de ventiladores, carga de CPU y enchufe en un CSV, y resume la curva de fábrica (RPM por tramo de 5 °C). Pasos en [docs/curvas.md](../../docs/curvas.md). | Sí |
 | `14-vigilar-nitrosense.ps1` | Cada 2 s lee perfil, modo de ventiladores, límite de carga, enchufe y si NitroSense/Coolant están abiertos; apunta cada cambio y los huecos por suspensión. | Sí |
 
+Estos son para Acer. Para un portátil Lenovo hay un sondeo aparte en [`lenovo/`](lenovo/README.md).
+
 ## Cómo correrlos
 
 1. Descarga el repo (o solo la carpeta `scripts/probe`).

@@ -1,0 +1,26 @@
+# Prueba el sondeo de Lenovo en Windows PowerShell 5.1, el que trae Windows: con un portátil simulado y, además,
+# de verdad en la máquina de GitHub (que no es Lenovo, así que no llama a ningún método).
+name: Sondeo Lenovo
+
+on:
+  pull_request:
+    paths: ['scripts/probe/lenovo/**', 'tests/SondeoLenovo.Tests/**', '.github/workflows/sondeo-lenovo.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Portátil simulado
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\SondeoLenovo.Tests\pruebas.ps1
+      - name: Ejecución real
+        shell: powershell
+        run: |
+          & scripts\probe\lenovo\sondeo-lenovo.ps1 -NoElevar -Repetir 1 -OutDir "$env:RUNNER_TEMP\sondeo"
+          Get-Content -Encoding UTF8 "$env:RUNNER_TEMP\sondeo\*.txt"
+          if (-not (Get-ChildItem "$env:RUNNER_TEMP\sondeo\*.zip")) { throw 'No hay .zip' }

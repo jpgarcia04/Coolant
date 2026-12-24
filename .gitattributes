@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Los .cmd necesitan finales de línea de Windows también en el ZIP de GitHub
+*.cmd text eol=crlf
