@@ -146,6 +146,7 @@ internal sealed unsafe class ProcessTable : IDisposable
             catch (Exception ex) when (ex is FileNotFoundException or IOException or UnauthorizedAccessException or ArgumentException) { d = null; }
             _descriptions[path] = d;
         }
+        if (StorePackage.Of(path)?.Name is string storeName) return storeName; // apps de la Store: «WhatsApp», no «WhatsApp.Root»
         if (d is { Length: > 0 } && !GenericDescriptions.Contains(d)) return d;
         if (windowPid != 0 && _windowOf.TryGetValue(windowPid, out var hwnd))
         {
@@ -167,6 +168,12 @@ internal sealed unsafe class ProcessTable : IDisposable
     {
         if (_icons.ContainsKey(path)) return false;
         Bitmap? bmp = null;
+        // Apps de la Store: el logo de su paquete (el mismo del menú Inicio); su exe a veces no trae icono.
+        if (StorePackage.Of(path)?.Logo is string logo && LoadPng(logo) is Bitmap fromPackage)
+        {
+            _icons[path] = fromPackage;
+            return true;
+        }
         try
         {
             // El primer icono del ejecutable, leído de sus recursos con ExtractIconEx (sin la capa del Explorador:
@@ -194,6 +201,22 @@ internal sealed unsafe class ProcessTable : IDisposable
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
         _icons[path] = bmp;
         return true;
+    }
+
+    /// <summary>Un PNG reducido a 32 px (los logos de la Store vienen a 44-176 px).</summary>
+    private static Bitmap? LoadPng(string file)
+    {
+        try
+        {
+            using var src = new Bitmap(file);
+            var bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.DrawImage(src, 0, 0, 32, 32);
+            return bmp;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or OutOfMemoryException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Un .ico junto al ejecutable: el de su mismo nombre, «app.ico», o el único que haya en la carpeta.</summary>
@@ -230,7 +253,7 @@ internal sealed unsafe class ProcessTable : IDisposable
         _bufferSize = 0;
         Samples.Clear();
         Samples.TrimExcess();
-        _names.Clear(); _namesNext.Clear(); _paths.Clear(); _descriptions.Clear(); _windowPids.Clear(); _windowOf.Clear();
+        _names.Clear(); _namesNext.Clear(); _paths.Clear(); _descriptions.Clear(); StorePackage.Clear(); _windowPids.Clear(); _windowOf.Clear();
         foreach (var b in _icons.Values) b?.Dispose();
         _icons.Clear();
     }
