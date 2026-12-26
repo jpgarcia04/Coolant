@@ -67,6 +67,17 @@ static class T
         Run(a, 0, 310, _ => (new[] { "fc26" }, 5, 40, null));
         Check(a.Suggest(T0.AddSeconds(310), P.Performance) == null, "juego abierto con regla: no sugiere bajar");
 
+        // Carga alrededor del 15 %: sin parpadeo (visto el 2026-12-22)
+        a = new ProfileAdvisor(10);
+        Run(a, 0, 300, _ => (Array.Empty<string>(), 14, 45, null));
+        Check(a.Suggest(T0.AddSeconds(300), P.Performance)?.Profile == P.Balanced, "14 %: sugiere Equilibrado");
+        Run(a, 310, 620, _ => (Array.Empty<string>(), 16, 45, null));
+        Check(a.Suggest(T0.AddSeconds(620), P.Performance)?.Profile == P.Balanced, "sube al 16 %: la sugerencia se queda");
+        Run(a, 630, 940, _ => (Array.Empty<string>(), 19, 45, null));
+        Check(a.Suggest(T0.AddSeconds(940), P.Performance) == null, "sube al 19 %: se quita");
+        Run(a, 950, 1260, _ => (Array.Empty<string>(), 16, 45, null));
+        Check(a.Suggest(T0.AddSeconds(1260), P.Performance) == null, "vuelve al 16 %: no reaparece hasta bajar del 15");
+
         // Batería bajando rápido (sin cargador)
         a = new ProfileAdvisor(10);
         Run(a, 0, 600, t => (new[] { "x" }, 30, 0, 80 - t / 120), 60); // 1 % cada 2 min = 30 %/h

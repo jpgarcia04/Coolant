@@ -28,6 +28,8 @@ internal sealed class SystemStats : IDisposable
     /// </summary>
     public bool PerProcessGpu { get; set; }
     public IReadOnlyDictionary<int, double>? GpuByPid => _counters?.ByPid;
+    /// <summary>Lo mismo, solo de la GPU NVIDIA (la que mide la temperatura). Sin NVIDIA, igual que <see cref="GpuByPid"/>.</summary>
+    public IReadOnlyDictionary<int, double>? DedicatedGpuByPid => _counters?.DedicatedByPid;
 
     public double? CpuUse { get; private set; }
     public double? GpuUse => Volatile.Read(ref _gpuUse) is var v && double.IsNaN(v) ? null : v;
@@ -96,10 +98,11 @@ internal sealed class TaskManagerCounters : IDisposable
     private uint _bufferSize;
     private readonly Dictionary<string, double> _engines = new();
     private readonly object _lock = new();
-    private Dictionary<int, double>? _byPid;
+    private Dictionary<int, double>? _byPid, _dedicatedByPid;
 
     /// <summary>% de GPU por proceso de la última lectura pedida con perProcess (diccionario nuevo cada vez: se lee desde otro hilo).</summary>
     public IReadOnlyDictionary<int, double>? ByPid => Volatile.Read(ref _byPid);
+    public IReadOnlyDictionary<int, double>? DedicatedByPid => Volatile.Read(ref _dedicatedByPid);
 
     private TaskManagerCounters(IntPtr query, IntPtr gpu, string? luid) => (_query, _gpu, _luid) = (query, gpu, luid);
 
@@ -150,6 +153,7 @@ internal sealed class TaskManagerCounters : IDisposable
         // (lo que va desde "luid_"), de cualquier tipo, como el Administrador de tareas.
         _engines.Clear();
         var byPid = perProcess ? new Dictionary<int, double>() : null;
+        var dedicated = perProcess && _luid is not null ? new Dictionary<int, double>() : byPid;
         int itemSize = Marshal.SizeOf<PdhFmtCounterValueItem>();
         for (int i = 0; i < count; i++)
         {
@@ -159,15 +163,20 @@ internal sealed class TaskManagerCounters : IDisposable
             if (name is null) continue;
             int l = name.IndexOf("luid_", StringComparison.Ordinal);
             if (l < 0) continue;
+            string engine = name[l..];
+            bool measured = _luid is null || engine.StartsWith(_luid, StringComparison.OrdinalIgnoreCase);
             // Por proceso, como la columna GPU del Administrador de tareas: su motor más ocupado, de cualquier GPU.
             if (byPid is not null && name.StartsWith("pid_", StringComparison.Ordinal)
                 && int.TryParse(name.AsSpan(4, Math.Max(0, name.IndexOf('_', 4) - 4)), out int pid))
+            {
                 byPid[pid] = Math.Max(byPid.GetValueOrDefault(pid), item.Value);
-            string engine = name[l..];
-            if (_luid is not null && !engine.StartsWith(_luid, StringComparison.OrdinalIgnoreCase)) continue;
+                if (measured) dedicated![pid] = Math.Max(dedicated.GetValueOrDefault(pid), item.Value);
+            }
+            if (!measured) continue;
             _engines[engine] = _engines.GetValueOrDefault(engine) + item.Value;
         }
         Volatile.Write(ref _byPid, byPid);
+        Volatile.Write(ref _dedicatedByPid, dedicated);
         return _engines.Count == 0 ? 0 : Math.Clamp(_engines.Values.Max(), 0, 100);
     }
 

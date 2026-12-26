@@ -17,10 +17,6 @@ public sealed class AcerWmi : IDisposable
 
     private readonly ManagementObject _instance;
 
-    // Una sola consulta al firmware a la vez en todo el proceso (Coolant lee en un hilo aparte y escribe desde la
-    // interfaz; antes todo iba por el hilo de la interfaz y ya era así). Cada consulta la ejecuta el EC, así que
-    // BatteryWmi (otra clase WMI, el mismo EC por detrás) usa este mismo cerrojo.
-    internal static readonly object FirmwareGate = new();
     private static int _writes;
 
     /// <summary>
@@ -54,7 +50,7 @@ public sealed class AcerWmi : IDisposable
         if (!method.StartsWith("Get", StringComparison.Ordinal))
             throw new InvalidOperationException($"{method} no es un método de lectura.");
 
-        lock (FirmwareGate)
+        using (FirmwareGate.Enter())
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try
@@ -66,13 +62,6 @@ public sealed class AcerWmi : IDisposable
             }
             finally { CallStats.Record(method, t0); }
         }
-    }
-
-    /// <summary>Bitmap de sensores soportados (sensor N soportado si el bit N-1 está a 1).</summary>
-    public ushort GetSupportedSensors()
-    {
-        ulong o = Get("GetGamingSysInfo", 0x0000);
-        return (ushort)((o >> 24) & 0xFFFF);
     }
 
     /// <summary>Lectura de un sensor; null si el firmware devuelve error.</summary>
@@ -97,11 +86,9 @@ public sealed class AcerWmi : IDisposable
         return (byte)((o >> 8) & 0xFF);
     }
 
-    public (FanMode Cpu, FanMode Gpu) GetFanModes()
-    {
-        ulong o = Get("GetGamingFanBehavior", 0x9); // bit0 CPU | bit3 GPU
-        return ((FanMode)((o >> 8) & 0x3), (FanMode)((o >> 14) & 0x3));
-    }
+    /// <summary>Modo de cada ventilador; los dos en Unknown si el firmware devuelve error.</summary>
+    public (FanMode Cpu, FanMode Gpu) GetFanModes() =>
+        FanModeReply.Decode(Get("GetGamingFanBehavior", 0x9)); // bit0 CPU | bit3 GPU
 
     // ---------------------------------------------------------------- escrituras
 
@@ -114,7 +101,7 @@ public sealed class AcerWmi : IDisposable
             throw new InvalidOperationException($"{method} no está en la lista de escrituras probadas.");
 
         Interlocked.Increment(ref _writes);
-        lock (FirmwareGate)
+        using (FirmwareGate.Enter())
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try
@@ -144,9 +131,6 @@ public sealed class AcerWmi : IDisposable
         ulong input = FanBitmapBoth | ((ulong)mode << 16) | ((ulong)mode << 22);
         return Set("SetGamingFanBehavior", input);
     }
-
-    /// <summary>Velocidad manual de ambos ventiladores, limitada a 30-100 %.</summary>
-    public bool SetFanSpeed(int percent) => SetFanSpeeds(percent, percent);
 
     /// <summary>Velocidad manual de cada ventilador por separado (para las curvas), limitada a 30-100 %.</summary>
     public bool SetFanSpeeds(int cpuPercent, int gpuPercent)
@@ -185,7 +169,6 @@ public enum Sensor : byte
 {
     CpuTemperature = 0x01,
     CpuFanSpeed = 0x02,
-    ExternalTemperature = 0x03,
     GpuFanSpeed = 0x06,
     GpuTemperature = 0x0A,
 }

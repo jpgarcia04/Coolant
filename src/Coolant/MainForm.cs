@@ -69,6 +69,8 @@ internal sealed class MainForm : Form
     private int _manualPercent = 60;
     private string? _curveName;
     private string _curveInfo = "";
+    private bool _curvePaused; // la curva está elegida, pero ahora manda el firmware
+    private string? _noData;   // por qué no hay lecturas (null = las hay, o faltan sin motivo que contar)
     private bool? _limit80;
     private TimeSpan _startup;
     private string _selfText = "";
@@ -189,7 +191,7 @@ internal sealed class MainForm : Form
     public void SetFanModeUi(FanUiMode mode)
     {
         _fanMode = mode;
-        if (mode != FanUiMode.Curve) _curveInfo = "";
+        if (mode != FanUiMode.Curve) (_curveInfo, _curvePaused) = ("", false);
         InvalidateControls();
     }
 
@@ -208,9 +210,9 @@ internal sealed class MainForm : Form
         InvalidateControls();
     }
 
-    public void SetCurveInfo(string text)
+    public void SetCurveInfo(string text, bool paused)
     {
-        _curveInfo = text;
+        (_curveInfo, _curvePaused) = (text, paused);
         InvalidateControls();
     }
 
@@ -218,8 +220,32 @@ internal sealed class MainForm : Form
     public void SetEcWarning(string? text)
     {
         _ecWarning = text;
-        _alert.Visible = text is not null;
+        RefreshAlert();
+    }
+
+    private void RefreshAlert()
+    {
+        _alert.Visible = (_ecWarning ?? _noData) is not null;
         _alert.Invalidate();
+    }
+
+    /// <summary>
+    /// No hay lecturas (el firmware falla o no contesta, NitroSense está abierto...): se borran las últimas, para no
+    /// enseñarlas como si fueran de ahora, y se dice por qué. La siguiente lectura buena lo quita.
+    /// </summary>
+    /// <param name="reason">Texto de la franja de aviso; null = solo borrar (al dormir).</param>
+    public void ClearSensors(string? reason)
+    {
+        if (_s is null && _noData == reason) return;
+        _s = null;
+        _profile = null;
+        (_home.CpuTemp, _home.GpuTemp, _home.GpuAsleep) = (null, null, false);
+        (_home.CpuRpm, _home.GpuRpm) = (0, 0);
+        _noData = reason;
+        RefreshAlert();
+        _hero.DataChanged();
+        _rail.Invalidate();
+        InvalidateControls();
     }
 
     /// <summary>Sugerencia de perfil discreta bajo los botones de Perfil (null la quita).</summary>
@@ -240,6 +266,7 @@ internal sealed class MainForm : Form
     public void UpdateSensors(SensorSnapshot s)
     {
         _s = s;
+        if (_noData is not null) { _noData = null; RefreshAlert(); }
         _profile = s.Profile ?? _profile;
         if (_stats is null) SampleStats(); // la primera vez; después va con su propio temporizador de 1 s
 
@@ -287,7 +314,7 @@ internal sealed class MainForm : Form
             _processes.GpuTotal = _stats.GpuUse;
             _processes.RamUsedGb = _stats.RamUsedGb;
             _processes.RamTotalGb = _stats.RamTotalGb;
-            _processes.Tick(_stats.GpuByPid);
+            _processes.Tick(_stats.GpuByPid, _stats.DedicatedGpuByPid);
         }
     }
 
@@ -493,7 +520,7 @@ internal sealed class MainForm : Form
     private void DrawAlert(Graphics g, RectangleF r, DrawnPanel panel)
     {
         g.Clear(Gfx.Bg);
-        if (_ecWarning is not { } warn) return;
+        if ((_ecWarning ?? _noData) is not { } warn) return;
         using var fw = Gfx.F(Gfx.Ui, 13f, FontStyle.Bold);
         var box = new RectangleF(14, 8, r.Width - 28, 0);
         var textArea = new SizeF(box.Width - 28, 400);
@@ -570,6 +597,7 @@ internal sealed class MainForm : Form
     private string FanModeText => _fanMode switch
     {
         FanUiMode.Manual => $"Manual {_manualPercent} %",
+        FanUiMode.Curve when _curvePaused => "Curva en pausa",
         FanUiMode.Curve => $"Curva {_curveName}",
         _ => "Automático",
     };
@@ -665,6 +693,8 @@ internal sealed class MainForm : Form
                     g.DrawString(limits, fp, tb, new RectangleF(x, y, areaW, lh + 2));
                     string guard = _fanMode == FanUiMode.Auto
                         ? "En automático manda el firmware."
+                        : _curvePaused ? "Curva en pausa: ahora manda el firmware."
+                        : _noData is not null ? "Sin lecturas: ahora no se puede vigilar."
                         : "Vigilando: si se pasa, ventiladores al 100 %.";
                     float gh = g.MeasureString(guard, fp, (int)areaW).Height;
                     g.DrawString(guard, fp, mb, new RectangleF(x, y + lh + 10, areaW, gh + 2));

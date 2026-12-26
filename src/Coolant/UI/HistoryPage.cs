@@ -16,6 +16,7 @@ namespace Coolant.UI;
 internal sealed class HistoryPage
 {
     private static readonly (string Label, int Hours)[] Ranges = [("1 h", 1), ("6 h", 6), ("24 h", 24), ("48 h", 48)];
+    private const int MaxRpm = 8500; // tope de la gráfica: al 100 % se han visto 8075 rpm (CPU) y 7435 (GPU)
     private const int GapSeconds = 45; // filas cada 10 s: más de 45 s sin filas es un hueco de verdad
     private static readonly TimeSpan ReloadEvery = TimeSpan.FromMinutes(1);
 
@@ -185,7 +186,7 @@ internal sealed class HistoryPage
         using var grid = new Pen(Gfx.Line);
         Lane(g, temp, [40, 60, 80, 100], 20, 105, grid, fsm, db);
         Lane(g, use, [50, 100], 0, 100, grid, fsm, db);
-        Lane(g, rpm, [3000, 6000], 0, 7000, grid, fsm, db);
+        Lane(g, rpm, [4000, 8000], 0, MaxRpm, grid, fsm, db);
         using (var dash = new Pen(Color.FromArgb(90, EcColor)) { DashStyle = DashStyle.Dash })
         {
             float y90 = Y(temp, FanGuard.MaxCpuTempManual, 20, 105);
@@ -205,8 +206,8 @@ internal sealed class HistoryPage
         Line(g, cols, use, n, c => c.Ram < 0 ? null : c.Ram, 0, 100, RamColor, 1.4f);
         Line(g, cols, temp, n, c => c.Gpu < 0 ? null : c.Gpu, 20, 105, GpuColor, 1.8f);
         Line(g, cols, temp, n, c => c.Cpu < 0 ? null : c.Cpu, 20, 105, CpuColor, 1.8f);
-        Line(g, cols, rpm, n, c => c.GpuRpm < 0 ? null : c.GpuRpm, 0, 7000, GpuColor, 1.4f);
-        Line(g, cols, rpm, n, c => c.CpuRpm < 0 ? null : c.CpuRpm, 0, 7000, CpuColor, 1.4f);
+        Line(g, cols, rpm, n, c => c.GpuRpm < 0 ? null : c.GpuRpm, 0, MaxRpm, GpuColor, 1.4f);
+        Line(g, cols, rpm, n, c => c.CpuRpm < 0 ? null : c.CpuRpm, 0, MaxRpm, CpuColor, 1.4f);
 
         // Tira de Coolant: qué hacía en cada momento
         using (var bg = new SolidBrush(Gfx.Track)) g.FillRectangle(bg, strip);

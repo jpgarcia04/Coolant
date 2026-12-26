@@ -65,6 +65,39 @@ public static class CurveStore
             new([(40, 35), (55, 50), (65, 60), (72, 80), (78, 100)])),
     ];
 
+    // Preajustes v1 (hasta el 2026-12-08). Solo sirven para reconocerlos en un curvas.json antiguo y ponerlos al día.
+    internal static IReadOnlyList<CurveSet> OldPresets { get; } =
+    [
+        new("Silenciosa",
+            new([(55, 30), (70, 40), (80, 60), (86, 80), (89, 100)]),
+            new([(50, 30), (62, 40), (72, 60), (79, 80), (83, 100)])),
+        new("Equilibrada",
+            new([(50, 30), (65, 45), (75, 60), (82, 80), (87, 100)]),
+            new([(45, 30), (58, 45), (68, 60), (75, 80), (80, 100)])),
+        new("Agresiva",
+            new([(45, 40), (60, 55), (70, 75), (78, 90), (83, 100)]),
+            new([(40, 40), (52, 55), (62, 75), (70, 90), (76, 100)])),
+    ];
+
+    /// <summary>
+    /// Cambia por los actuales los preajustes que siguen tal cual los escribió una versión antigua. Los que se hayan tocado
+    /// a mano y las curvas propias se quedan como están. Devuelve también los nombres de los cambiados.
+    /// </summary>
+    public static (IReadOnlyList<CurveSet> Sets, IReadOnlyList<string> Updated) UpdateOldPresets(IReadOnlyList<CurveSet> sets)
+    {
+        var updated = new List<string>();
+        var result = sets.Select(set =>
+        {
+            var old = OldPresets.FirstOrDefault(p => p.Name == set.Name);
+            var current = Presets.FirstOrDefault(p => p.Name == set.Name);
+            if (old is null || current is null || !old.Cpu.Points.SequenceEqual(set.Cpu.Points)
+                || !old.Gpu.Points.SequenceEqual(set.Gpu.Points)) return set;
+            updated.Add(set.Name);
+            return current;
+        }).ToList();
+        return (result, updated);
+    }
+
     private static readonly JsonSerializerOptions Json = new() { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
     /// <summary>Devuelve las curvas y, si algo falla, un mensaje para mostrar (y se usan los preajustes).</summary>

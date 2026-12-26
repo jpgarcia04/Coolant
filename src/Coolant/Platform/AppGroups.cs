@@ -11,7 +11,7 @@ public readonly record struct ProcSample(int Pid, int ParentPid, string Name, in
 
 /// <summary>Una fila de la pestaña Procesos: una app con todos sus procesos sumados, como «Claude (13)».</summary>
 public sealed record AppGroup(string Key, string Name, int Count, double Cpu, long PrivateBytes, double? Gpu, bool HasWindow,
-    long Handles = 0, string? Path = null);
+    long Handles = 0, string? Path = null, double? DedicatedGpu = null);
 
 /// <summary>Un proceso vigilado aunque esté escondido (servicios de Acer, wlanext.exe): ya tuvieron fugas en este portátil.</summary>
 public sealed record WatchedProc(string Name, long PrivateBytes, long Handles, int Count);
@@ -90,7 +90,7 @@ public sealed class AppGrouper
         public int RootPid, WindowPid;
         public long RootCreate;
         public int Count;
-        public double Cpu, Gpu;
+        public double Cpu, Gpu, DedicatedGpu;
         public bool AnyGpu, HasWindow;
         public long Bytes, Handles;
     }
@@ -107,10 +107,11 @@ public sealed class AppGrouper
     /// <param name="path">Ruta del ejecutable (null si no se pudo leer). Solo se pide para las raíces que pueden salir.</param>
     /// <param name="displayName">Nombre para enseñar: (ruta del ejecutable, pid con ventana o 0) → descripción del ejecutable o,
     /// si es genérica («Electron»), el título de su ventana; null = el nombre del archivo.</param>
-    /// <param name="gpuByPid">% de GPU por proceso, si lo hay.</param>
+    /// <param name="gpuByPid">% de GPU por proceso, si lo hay (su motor más ocupado, de cualquier GPU).</param>
+    /// <param name="dedicatedGpuByPid">Lo mismo, solo de la GPU que mide la temperatura (la NVIDIA), para saber quién la calienta.</param>
     public AppSnapshot Update(IReadOnlyList<ProcSample> procs, long wall, Func<int, bool> hasWindow,
         Func<ProcSample, string?> path, Func<string, int, string?> displayName, IReadOnlyDictionary<int, double>? gpuByPid,
-        AppSort sort, int max)
+        AppSort sort, int max, IReadOnlyDictionary<int, double>? dedicatedGpuByPid = null)
     {
         double elapsed = _prevWall < 0 ? 0 : wall - _prevWall;
         bool cpuReady = elapsed > 0;
@@ -157,6 +158,7 @@ public sealed class AppGrouper
             g.Handles += p.Handles;
             if (windows[i] && !g.HasWindow) { g.HasWindow = true; g.WindowPid = p.Pid; }
             if (gpuByPid is not null && gpuByPid.TryGetValue(p.Pid, out double gpu)) { g.Gpu += gpu; g.AnyGpu = true; }
+            if (dedicatedGpuByPid is not null) g.DedicatedGpu += dedicatedGpuByPid.GetValueOrDefault(p.Pid);
         }
         (_prevCpu, _nextCpu) = (_nextCpu, _prevCpu);
 
@@ -188,7 +190,8 @@ public sealed class AppGrouper
                 continue;
             }
             string name = (exe is null ? null : displayName(exe, g.WindowPid)) is { Length: > 0 } d ? d : Pretty(g.RootName);
-            apps.Add(new AppGroup(key, name, g.Count, g.Cpu, g.Bytes, g.AnyGpu ? Math.Min(100, g.Gpu) : null, g.HasWindow, g.Handles, exe));
+            apps.Add(new AppGroup(key, name, g.Count, g.Cpu, g.Bytes, g.AnyGpu ? Math.Min(100, g.Gpu) : null, g.HasWindow, g.Handles, exe,
+                dedicatedGpuByPid is null ? null : Math.Min(100, g.DedicatedGpu)));
         }
         // Los que ya no existen dejan de contar como "mostrados".
         _backgroundShown.RemoveWhere(k => !_groups.ContainsKey(k));

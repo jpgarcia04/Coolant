@@ -29,13 +29,13 @@ public sealed class BatteryWmi : IDisposable
         return null;
     }
 
-    // Las dos van por el mismo cerrojo que AcerGamingFunction (AcerWmi.FirmwareGate): desde la 1.1 los sensores se
+    // Las dos van por el mismo cerrojo que AcerGamingFunction (FirmwareGate): desde la 1.1 los sensores se
     // leen en otro hilo, y sin él cambiar el límite podía coincidir con una lectura (dos consultas al EC a la vez).
 
     /// <summary>true = límite del 80 % activo; null si el firmware no lo soporta o falla.</summary>
     public bool? GetLimit80()
     {
-        lock (AcerWmi.FirmwareGate)
+        using (FirmwareGate.Enter())
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try
@@ -58,7 +58,7 @@ public sealed class BatteryWmi : IDisposable
     /// <summary>Activa o desactiva el límite. El éxito se comprueba releyendo el estado.</summary>
     public bool SetLimit80(bool on)
     {
-        lock (AcerWmi.FirmwareGate)
+        using (FirmwareGate.Enter())
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try

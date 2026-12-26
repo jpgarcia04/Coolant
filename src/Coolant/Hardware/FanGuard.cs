@@ -22,6 +22,8 @@ public sealed class FanGuard : IDisposable
     private readonly ManualTempCheck _tempCheck = new();
     private int _restored;
     private int _autoReads;
+    private bool _unknownModeLogged;
+    private bool _closing; // Coolant se cierra por un error: ya no se pone nada en manual
     // Última velocidad pedida (manual o curva), para volver a ella al bajar del límite. -1 = no se sabe (AdoptManual).
     private int _cpuPercent = -1, _gpuPercent = -1;
 
@@ -43,9 +45,18 @@ public sealed class FanGuard : IDisposable
 
     public bool SetManual(int cpuPercent, int gpuPercent)
     {
-        bool ok = _wmi.SetFanMode(FanMode.Manual) && _wmi.SetFanSpeeds(cpuPercent, gpuPercent);
-        if (!ok) { RestoreAuto(); return false; }
+        if (_closing) return false;
+        bool ok;
+        try { ok = _wmi.SetFanMode(FanMode.Manual) && _wmi.SetFanSpeeds(cpuPercent, gpuPercent); }
+        catch (Exception ex) { FanWatchdog.LogError("ventiladores: no se pudo pasar a manual", ex); ok = false; }
+        if (!ok)
+        {
+            // Si tampoco vuelve a automático, puede haberse quedado en manual a medias: se vigila como si lo estuviera.
+            if (!RestoreAuto()) AdoptManual();
+            return false;
+        }
         ManualActive = true;
+        _autoReads = 0;
         _tempCheck.Reset();
         (_cpuPercent, _gpuPercent) = (cpuPercent, gpuPercent);
         Interlocked.Exchange(ref _restored, 0);
@@ -54,12 +65,13 @@ public sealed class FanGuard : IDisposable
     }
 
     /// <summary>
-    /// Los ventiladores ya estaban en manual al arrancar y no se pudieron devolver a automático: se vigilan como si los
+    /// Los ventiladores están (o pueden estar) en manual y no se pudieron devolver a automático: se vigilan como si los
     /// hubiera puesto esta sesión (límites de temperatura, vuelta a automático al salir y vigilante).
     /// </summary>
     public void AdoptManual()
     {
         ManualActive = true;
+        _autoReads = 0;
         _tempCheck.Reset();
         (_cpuPercent, _gpuPercent) = (-1, -1);
         Interlocked.Exchange(ref _restored, 0);
@@ -74,29 +86,38 @@ public sealed class FanGuard : IDisposable
     /// </summary>
     public bool SetSpeeds(int cpuPercent, int gpuPercent)
     {
-        if (!ManualActive) return false;
+        if (!ManualActive || _closing) return false;
         FanWatchdog.EnsureRunning(); // si se cerró por inactividad o lo mataron, se relanza
         if (_tempCheck.AtLimit)
         {
             (_cpuPercent, _gpuPercent) = (cpuPercent, gpuPercent);
             return true;
         }
-        if (!_wmi.SetFanSpeeds(cpuPercent, gpuPercent)) return false;
+        if (!TrySetSpeeds(cpuPercent, gpuPercent, "cambiar la velocidad")) return false;
         (_cpuPercent, _gpuPercent) = (cpuPercent, gpuPercent);
         return true;
     }
 
     /// <summary>
     /// Llamar en cada lectura: si el firmware ya está en automático (lo hizo el vigilante, NitroSense u
-    /// otro programa), Coolant deja de considerarse en manual. Devuelve true si cambió.
+    /// otro programa), Coolant deja de considerarse en manual. Devuelve true si cambió. Si el firmware no dice el modo, no
+    /// se supone nada: se sigue vigilando la temperatura.
     /// </summary>
     public bool SyncWithFirmware(SensorSnapshot s)
     {
-        if (!ManualActive || s.FanModes.Cpu == FanMode.Manual || s.FanModes.Gpu == FanMode.Manual)
+        if (!ManualActive || FanModeReply.IsManual(s.FanModes))
         {
             _autoReads = 0;
+            _unknownModeLogged = false;
             return false;
         }
+        if (FanModeReply.IsUnknown(s.FanModes))
+        {
+            if (!_unknownModeLogged) FanWatchdog.Log("ventiladores: el firmware no dice en qué modo están; se siguen vigilando");
+            _unknownModeLogged = true;
+            return false;
+        }
+        _unknownModeLogged = false;
         // Dos lecturas seguidas, para no soltar el manual por una lectura rara justo tras cambiarlo.
         if (++_autoReads < 2) return false;
         _autoReads = 0;
@@ -168,9 +189,13 @@ public sealed class FanGuard : IDisposable
 
     private void OnThreadException(object? sender, ThreadExceptionEventArgs e)
     {
+        _closing = true; // con el aviso abierto sigue habiendo lecturas: que la curva no vuelva a poner el manual
         OnExit(sender, e); // primero los ventiladores; después, contarlo
         LogCrash("error inesperado en la interfaz, Coolant se cierra", e.Exception);
-        MessageBox.Show($"Error inesperado. Los ventiladores han vuelto a automático.\n\n{e.Exception.Message}\n\n" +
+        string fans = ManualActive
+            ? "No he podido devolver los ventiladores a automático; al cerrar, el vigilante lo intentará otra vez."
+            : "Los ventiladores están en automático.";
+        MessageBox.Show($"Error inesperado. {fans}\n\n{e.Exception.Message}\n\n" +
                         $"Los detalles están en {FanWatchdog.LogPath}",
             "Coolant", MessageBoxButtons.OK, MessageBoxIcon.Error);
         Application.Exit();

@@ -94,6 +94,7 @@ public sealed class FanCurveController
             if (!Start(set, s)) return Change.None; // se reintenta en la siguiente lectura
             return Change.Resumed;
         }
+        Paused = false; // si no se pudo volver a automático, siguen en manual y la curva vuelve a mandar
 
         int cpu = Next(CpuPercent, set.Cpu.Evaluate(cpuT), cpuT >= CpuHotTemp);
         int gpu = Next(GpuPercent, set.Gpu.Evaluate(gpuT), gpuT >= GpuHotTemp);
