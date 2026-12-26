@@ -378,3 +378,33 @@ public static class HistoryCsv
         static string B(byte v) => v == BlackBoxRecord.None ? "" : v.ToString();
     }
 }
+
+/// <summary>
+/// Ratos seguidos con la CPU en el límite o por encima (para la pestaña Historial): un pico de unos segundos al abrir un
+/// juego no es lo mismo que minutos ahí. Cada fila es el máximo de 10 s, así que la duración es una cota: "≤ 20 s" puede
+/// haber sido un instante dentro de esos dos tramos.
+/// </summary>
+public static class HotStreaks
+{
+    /// <param name="gapSeconds">Más de esto entre dos filas es un hueco (Coolant cerrado, suspendido): corta el rato.</param>
+    public static (int Count, int LongestSeconds) Cpu(ReadOnlySpan<BlackBoxRecord> rows, int from, int threshold, int gapSeconds)
+    {
+        int count = 0, longest = 0, run = 0;
+        uint prev = 0;
+        for (int i = Math.Max(0, from); i < rows.Length; i++)
+        {
+            var r = rows[i];
+            bool hot = r.CpuTemp != BlackBoxRecord.None && r.CpuTemp >= threshold;
+            bool joined = run > 0 && r.Time - prev <= gapSeconds;
+            if (hot)
+            {
+                if (!joined) { count++; run = 0; }
+                run++;
+                longest = Math.Max(longest, run);
+            }
+            else run = 0;
+            prev = r.Time;
+        }
+        return (count, longest * BlackBox.BucketSeconds);
+    }
+}

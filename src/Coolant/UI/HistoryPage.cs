@@ -262,11 +262,16 @@ internal sealed class HistoryPage
         }
         var parts = new List<string>();
         if (cpu >= 0) parts.Add($"CPU máx {cpu} °C ({Clock(cpuAt)})");
+        // Cuánto duró: unos segundos a 90-99 °C al abrir un juego es el turbo, no un problema (docs/curvas.md).
+        var (hot, longest) = HotStreaks.Cpu(rows, lo, FanGuard.MaxCpuTempManual, GapSeconds);
+        if (hot > 0) parts.Add($"≥{FanGuard.MaxCpuTempManual} °C: {(hot == 1 ? "1 rato" : $"{hot} ratos")}, el más largo ≤{Dur(longest)}");
         if (gpu >= 0) parts.Add($"GPU máx {gpu} °C ({Clock(gpuAt)})");
         if (loadN > 0) parts.Add($"uso medio {load / loadN:F0} %");
         parts.Add(ec == 0 ? "sin avisos de EC" : ec == 1 ? "1 aviso de EC" : $"{ec} avisos de EC");
         return string.Join(" · ", parts);
     }
+
+    private static string Dur(int seconds) => seconds < 120 ? $"{seconds} s" : $"{seconds / 60} min";
 
     private static string Readout(BlackBoxRecord r)
     {

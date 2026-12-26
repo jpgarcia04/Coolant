@@ -11,7 +11,8 @@
 
 #define PublishDir AddBackslash(SourcePath) + "..\publish"
 #define AppExe PublishDir + "\Coolant.exe"
-#define AppVersion GetVersionNumbersString(AppExe)
+; El exe trae 4 números (1.4.0.0); el cuarto siempre es 0 y sobra: RemoveFileExt quita el último «.0» y deja 1.4.0.
+#define AppVersion RemoveFileExt(GetVersionNumbersString(AppExe))
 
 [Setup]
 AppId={{7D5F90FA-8F61-4315-B285-258C175665DD}
