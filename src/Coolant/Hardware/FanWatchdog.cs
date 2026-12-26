@@ -62,8 +62,10 @@ public static class FanWatchdog
                 bool manual;
                 try
                 {
+                    // Si el firmware contesta con error no se sabe el modo: cuenta como manual, para no cerrarse creyendo
+                    // que ya está en automático.
                     var modes = wmi.GetFanModes();
-                    manual = modes.Cpu == FanMode.Manual || modes.Gpu == FanMode.Manual;
+                    manual = FanModeReply.IsManual(modes) || FanModeReply.IsUnknown(modes);
                 }
                 catch (Exception ex)
                 {
@@ -142,8 +144,6 @@ public static class FanWatchdog
         }
         catch (Exception ex) { LogError("coolant: no se pudo lanzar el vigilante", ex); }
     }
-
-    public static bool IsRunning => _child is { HasExited: false };
 
     // ------------------------------------------------------------- registro
 

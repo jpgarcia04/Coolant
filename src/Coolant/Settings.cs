@@ -12,11 +12,7 @@ internal sealed class Settings
     public bool StartupAnimation { get; set; } = true;
     /// <summary>Sugerencias de perfil en el módulo Perfil (nunca cambian el perfil solas).</summary>
     public bool ProfileSuggestions { get; set; } = true;
-    /// <summary>
-    /// Último modo de ventiladores elegido por el usuario: "Auto", "Manual" o "Curve". Solo para enseñarlo en la ventana: no se
-    /// vuelve a poner solo al arrancar (retirado el 2026-12-08 tras el segundo cuelgue del EC).
-    /// </summary>
-    public string FanMode { get; set; } = "Auto";
+    /// <summary>Última velocidad y curva elegidas. Solo para enseñarlas en la ventana: no se vuelven a poner solas al arrancar.</summary>
     public int FanPercent { get; set; } = 60;
     public string? FanCurve { get; set; }
     /// <summary>Caja negra: anotar cada 10 s lo que ya se lee (historial.bin, 48 h, ~270 KB).</summary>

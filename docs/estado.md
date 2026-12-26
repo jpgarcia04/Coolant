@@ -1,17 +1,18 @@
 # Estado de Coolant
 
-Última actualización: 2026-12-15 (pestaña Procesos en el PR 24, sobre el PR 22).
+Última actualización: 2026-12-26 (1.4.1: arreglos de la revisión de la 1.4.0).
 
 Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué mediciones y por qué, para que cualquiera (persona o agente) pueda retomarlo. Lo que cambia para el usuario en cada versión está en [CHANGELOG.md](../CHANGELOG.md).
 
 ## Estado en corto
 
-- **Revisado:** 2026-12-15
+- **Revisado:** 2026-12-26
 - **En pausa:** no
-- **Versión:** 1.3.0 publicada e instalada; 1.4.0 en camino (PR 21 fusionado; PR 22 y PR 24 abiertos, el 24 lleva dentro el 22).
+- **Versión:** 1.4.0 publicada (2026-12-26); 1.4.1 en un PR, sin probar en el portátil.
 
 ### Qué cambió
 
+- 2026-12-26: revisión crítica de la 1.4.0 y arreglos en la 1.4.1 (protección, avisos, curvas de serie).
 - 2026-12-16: PR 24 amplía Procesos: tarjeta en el Inicio, quién calienta, fugas; barra oscura, logo y «?» en vez de leyenda.
 - 2026-12-15: pestaña Procesos (PR 24): apps que más consumen con las cifras del Administrador de tareas, sin lo de Windows.
 - 2026-12-15: picos de CPU al abrir EA FC y, en la 1.4.0, ventiladores al 100 % en el límite (PR 21).
@@ -19,8 +20,8 @@ Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué medicio
 
 ### Te toca a JP
 
-- Comparar HWiNFO64 con Coolant en los picos al abrir FC y probar la 1.4.0 (Pendiente 15).
-- Probar la pestaña Procesos frente al Administrador de tareas (PR 24, Pendiente 16).
+- Probar la 1.4.1 y ver saltar una vez el 100 % en el límite (Pendiente 17).
+- Comparar HWiNFO64 con Coolant en los picos al abrir FC (Pendiente 15).
 - Probar en uso normal lo de la 1.3.0, la animación de arranque, el editor de curvas y las
   sugerencias de perfil (Pendiente 7, 8, 9 y 14).
 - Correr el script 08 de solo lectura (Pendiente 2).
@@ -40,7 +41,7 @@ Este archivo es el diario de desarrollo: qué se hizo, cuándo, con qué medicio
 
 ### Siguiente paso
 
-Probar la 1.4.0 y cerrar lo que falta probar en uso normal.
+Probar la 1.4.1 en el portátil y publicarla.
 
 _Formato común del ecosistema de JP: las mismas secciones, con los mismos títulos, en la página de
 estado de cada repositorio, para que una persona, un agente o DevHQ sepa en un minuto en qué va.
@@ -255,8 +256,10 @@ dotnet run -c Release
 12. **1.2.0: probada (2026-12-09), publicada e instalada en el portátil (2026-12-10).** Hecho.
 13. Repo público, *Private vulnerability reporting*, escaneo de secretos y protección de push: hecho (2026-12-10). Opcional: firmar el instalador (SignPath Foundation firma gratis proyectos de código abierto).
 14. **1.3.0: probada (RAM y arranque) y publicada (2026-12-13).** Queda por comprobar en uso normal: Con la ventana cerrada, calentar (jugar) y ver cambiar la gota y las líneas `bandeja:` del log; al abrir la ventana vuelve a la normal; la opción del menú la apaga; RAM y arranque como la 1.2.
-15. **1.4.0: probada por JP (2026-12-25) y publicada (2026-12-26).** Antes: (PR 21 y el de mejoras). Antes de la etiqueta v1.4.0: plan de pruebas del PR 21 (100 % en el límite), Historial con la línea de ratos ≥90 °C, Inicio a 30 fps desenchufado, sugerencias de perfil siguen saliendo, RAM y arranque como la 1.3. Opcional: comparar HWiNFO64 con Coolant al abrir FC.
+15. **1.4.0: probada en uso normal por JP (2026-12-25) y publicada (2026-12-26). El 100 % en el límite NO se ha visto en el portátil:** `coolant.log` del 8 al 26 de diciembre no tiene ninguna línea "límite de temperatura", y Manual o Curva no se usan desde el 10. Antes: (PR 21 y el de mejoras). Antes de la etiqueta v1.4.0: plan de pruebas del PR 21 (100 % en el límite), Historial con la línea de ratos ≥90 °C, Inicio a 30 fps desenchufado, sugerencias de perfil siguen saliendo, RAM y arranque como la 1.3. Opcional: comparar HWiNFO64 con Coolant al abrir FC.
 16. **Procesos (PR 24): probado por JP y mergeado (2026-12-26).** Notas de la prueba: Agrandar la ventana en el monitor vertical para que salga la tarjeta del Inicio. Jugar a FC y ver «Calentando». Comprobar que no sale ningún aviso de fuga ni de vigilados en uso normal (si sale sin motivo, pasar la línea). Barra de título oscura, icono igual en barra de tareas, bandeja y menú Inicio, y el «?». Comparar con el Administrador de tareas a la vez (CPU, Memoria y GPU por app, jugando y en reposo); que no salga nada de lo tachado; mirar `procesos:` en `coolant.log` (lectura ≤5 ms, RAM +≤3 MB) y que el % de CPU de Coolant con la pestaña abierta no suba más de ~0,5 puntos.
+17. **1.4.1 (revisión de la 1.4.0), sin probar en el portátil.** Cambia: `GetFanModes` mira el byte de error y `FanGuard` sigue vigilando si no se sabe el modo; `FirmwareGate` con espera máxima; la curva se quita al dormir (como la decisión del 2026-12-08); el Inicio borra las lecturas viejas; preajustes v1 → v2 en `curvas.json`; gráfica de RPM a 8500; histéresis de "carga baja"; "Calentando" solo con la NVIDIA. Probar: Manual al 50 % con una carga fuerte hasta ver en `coolant.log` "límite de temperatura" y "bajó del límite"; curva, apagar la pantalla y volver (automático y aviso); abrir NitroSense (el Inicio sin temperaturas); que las curvas de serie cambien y la Personalizada no; arranque dos veces seguidas (la 1.4.0 dio 0,85-1,6 s).
+18. De la misma revisión, sin hacer: bajar los fotogramas si nadie usa el equipo, recorrer los procesos una sola vez (`ScanProcesses` y `ProcessTable`) y pruebas de `TrayContext`. Una consulta que haga la propia ventana (cambiar de perfil, por ejemplo) y no vuelva nunca sí la seguiría congelando: el límite de espera solo cubre la cola.
 
 ## Decisiones
 

@@ -2,6 +2,27 @@
 
 Los cambios importantes de cada versión de Coolant, de la más nueva a la más antigua. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y las versiones, [Semantic Versioning](https://semver.org/lang/es/).
 
+## [1.4.1] - sin publicar
+
+Arreglos de la revisión de la 1.4.0. Ninguna consulta nueva al firmware.
+
+### Seguridad
+
+- **Si el firmware contesta con error al preguntarle el modo, Coolant sigue vigilando.** Antes tomaba ese error por "ya están en automático": tras dos seguidos dejaba de mirar el límite de temperatura con los ventiladores en Manual o con curva, y el vigilante se cerraba.
+- **Un fallo a medias queda vigilado.** Si el firmware acepta el modo manual pero no la velocidad, y tampoco deja volver a automático, Coolant los trata como en manual (límite de temperatura y vigilante).
+- **La curva y el Manual no vuelven solos al despertar.** Tras suspender o apagarse la pantalla, los ventiladores se quedan en automático y Coolant lo avisa. Es lo que decía el README, pero la curva se volvía a poner a los pocos segundos.
+- **Un firmware atascado no deja congelada la ventana a la espera.** Los botones, abrir la ventana y *Salir* esperan como mucho unos segundos a la consulta en marcha; si no termina, avisan del fallo.
+
+### Corregido
+
+- **Sin lecturas, sin temperaturas.** Si el firmware falla o deja de responder, o NitroSense está abierto, el Inicio borra los últimos valores y dice por qué. Antes los dejaba como si fueran actuales.
+- **Con la curva en pausa, el Inicio lo dice**, en vez de "Curva Equilibrada" y "Vigilando".
+- **Los avisos cuentan lo que pasó de verdad.** Ya no dicen que los ventiladores quedan en automático si el firmware no lo aceptó.
+- **Curvas de serie al día.** Quien instaló Coolant antes del 8 de diciembre seguía con los primeros preajustes. Se cambian por los definitivos si no se han tocado; los editados y la curva Personalizada no cambian.
+- **Historial: la gráfica de RPM llega a 8500.** Antes cortaba a 7000 y los ventiladores pasan de 8000.
+- **La sugerencia de "carga baja" ya no parpadea** con la CPU rondando el 15 %: aparece por debajo del 15 % y se quita al llegar al 18 %.
+- **"Calentando" solo culpa de la temperatura de la NVIDIA a quien la usa**, no a una app que trabaja en la gráfica integrada.
+
 ## [1.4.0] - 2026-12-26
 
 ### Seguridad

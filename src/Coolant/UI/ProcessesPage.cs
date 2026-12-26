@@ -65,7 +65,7 @@ internal sealed class ProcessesPage
         _table = new ProcessTable();
         _grouper = new AppGrouper(Environment.ProcessorCount, Environment.GetFolderPath(Environment.SpecialFolder.Windows));
         _ticks = SampleEverySeconds - 1; // la siguiente, al segundo
-        Sample(null);
+        Sample(null, null);
     }
 
     /// <summary>Al salir de la pestaña o al ocultar la ventana: se suelta todo.</summary>
@@ -80,15 +80,15 @@ internal sealed class ProcessesPage
     }
 
     /// <summary>Cada segundo con la pestaña visible (temporizador de estadísticas de la ventana); lee cada 2 s.</summary>
-    public void Tick(IReadOnlyDictionary<int, double>? gpuByPid)
+    public void Tick(IReadOnlyDictionary<int, double>? gpuByPid, IReadOnlyDictionary<int, double>? dedicatedGpuByPid)
     {
         if (_table is null) return;
         if (++_ticks < SampleEverySeconds) { _invalidate(); return; } // los totales del equipo, cada segundo
         _ticks = 0;
-        Sample(gpuByPid);
+        Sample(gpuByPid, dedicatedGpuByPid);
     }
 
-    private void Sample(IReadOnlyDictionary<int, double>? gpuByPid)
+    private void Sample(IReadOnlyDictionary<int, double>? gpuByPid, IReadOnlyDictionary<int, double>? dedicatedGpuByPid)
     {
         if (_table is null || _grouper is null) return;
         var sw = Stopwatch.StartNew();
@@ -100,7 +100,7 @@ internal sealed class ProcessesPage
                 _table.RefreshWindows();
                 var t = _table;
                 _snap = _grouper.Update(t.Samples, _clock.Elapsed.Ticks, // unidades de 100 ns
-                    t.HasWindow, t.PathOf, t.Describe, gpuByPid, _sort, int.MaxValue);
+                    t.HasWindow, t.PathOf, t.Describe, gpuByPid, _sort, int.MaxValue, dedicatedGpuByPid);
                 // Lo que el Administrador de tareas no da: fugas (muestra cada 30 s, 10 min) y quién calienta.
                 double now = _clock.Elapsed.TotalSeconds;
                 _leaks.Update(now, _snap.Apps.Take(40).Select(a => (a.Key, a.PrivateBytes, a.Handles))

@@ -82,6 +82,9 @@ public sealed class HeatCulprit
 
     public sealed record Result(string Key, string Name, bool Gpu, double Share, double Temp);
 
+    // La temperatura es la de la NVIDIA: lo que una app gasta en la gráfica integrada no la calienta.
+    private static double? HeatGpu(AppGroup a) => a.DedicatedGpu ?? a.Gpu;
+
     /// <param name="cpuTotal">Uso total de CPU del equipo (%), como el Inicio; null si no se sabe.</param>
     /// <param name="gpuTotal">Uso total de la GPU (%); null si no se sabe.</param>
     public Result? Update(IReadOnlyList<AppGroup> apps, double? cpuTemp, double? gpuTemp, double? cpuTotal = null, double? gpuTotal = null)
@@ -92,8 +95,9 @@ public sealed class HeatCulprit
         if (_gpuHot)
         {
             AppGroup? top = null;
-            foreach (var a in apps) if (a.Gpu is double v && v >= needGpu && (top is null || v > top.Gpu)) top = a;
-            if (top is not null) return new Result(top.Key, top.Name, true, top.Gpu!.Value, gpuTemp!.Value);
+            double most = 0;
+            foreach (var a in apps) if (HeatGpu(a) is double v && v >= needGpu && v > most) (top, most) = (a, v);
+            if (top is not null) return new Result(top.Key, top.Name, true, most, gpuTemp!.Value);
         }
         if (_cpuHot)
         {

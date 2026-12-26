@@ -138,7 +138,7 @@ Qué cambia y por qué:
 - **Equilibrada**: con la GPU a 70 °C da 50 % (v1: 60 %), en línea con lo que pone Acer en Equilibrado jugando.
 - **Agresiva**: casi igual; empieza un poco más baja en reposo (35 %) porque a 45 °C no aporta nada ir al 40 %.
 
-Tu `curvas.json` **no cambia solo**: Coolant solo escribe los preajustes si el archivo no existe. Para probar la v2, borra `%LOCALAPPDATA%\Coolant\curvas.json` y abre Coolant (o copia los valores de la tabla).
+Desde la 1.4.1, los preajustes v1 que sigan sin tocar en `curvas.json` se cambian solos por los v2 al abrir Coolant. Los que se hayan editado y la curva Personalizada no cambian.
 
 Los valores siguen siendo **estimados** con datos de reviews y tres medidas tuyas. La v3 saldrá de medir.
 

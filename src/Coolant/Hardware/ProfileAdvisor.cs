@@ -49,6 +49,10 @@ public sealed class ProfileAdvisor
     public static readonly TimeSpan LowWindow = TimeSpan.FromMinutes(5);
     public const double LowCpu = 15;
     public const int LowGpuTemp = 55;
+    // Con la sugerencia ya a la vista hace falta pasar de aquí para quitarla: sin margen, con la CPU rondando el 15 %
+    // aparecía y desaparecía cada pocos segundos (visto en el portátil de JP el 2026-12-22).
+    public const double LowCpuKeep = 18;
+    public const int LowGpuTempKeep = 58;
     public static readonly TimeSpan DrainWindow = TimeSpan.FromMinutes(10);
     public const double DrainPerHour = 20;
     public static readonly TimeSpan ManualQuiet = TimeSpan.FromMinutes(10);
@@ -62,6 +66,7 @@ public sealed class ProfileAdvisor
     private readonly Dictionary<(string, PerformanceProfile), DateTime> _dismissed = new();
     private DateTime? _lastTick, _manualAt;
     private AppRule? _activeRule;
+    private bool _lowLoad; // la carga baja ya se cumplía en la lectura anterior
 
     public IReadOnlyList<AppRule> Rules { get; set; } = [];
 
@@ -74,6 +79,7 @@ public sealed class ProfileAdvisor
         _lastCpu.Clear();
         _load.Clear();
         _battery.Clear();
+        _lowLoad = false;
         _lastTick = null;
         _activeRule = null;
     }
@@ -121,6 +127,7 @@ public sealed class ProfileAdvisor
     public ProfileSuggestion? Suggest(DateTime now, PerformanceProfile? current)
     {
         if (current is not PerformanceProfile cur) return null;
+        if (cur != PerformanceProfile.Performance) _lowLoad = false;
         if (_manualAt is DateTime m && now - m < ManualQuiet) return null;
         foreach (var k in _dismissed.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) _dismissed.Remove(k);
 
@@ -152,10 +159,15 @@ public sealed class ProfileAdvisor
     /// <summary>CPU media si la carga fue baja todo LowWindow (con muestras que lo cubran), o null.</summary>
     private double? LowLoad(DateTime now)
     {
-        if (_load.Count < 3 || now - _load.Peek().T < LowWindow - TimeSpan.FromSeconds(15)) return null;
+        if (_load.Count < 3 || now - _load.Peek().T < LowWindow - TimeSpan.FromSeconds(15))
+        {
+            _lowLoad = false;
+            return null;
+        }
         double avg = _load.Average(l => l.Cpu);
         int gpuMax = _load.Max(l => l.Gpu ?? 0);
-        return avg < LowCpu && gpuMax < LowGpuTemp ? avg : null;
+        _lowLoad = avg < (_lowLoad ? LowCpuKeep : LowCpu) && gpuMax < (_lowLoad ? LowGpuTempKeep : LowGpuTemp);
+        return _lowLoad ? avg : null;
     }
 
     private bool IsRunning(AppRule rule, IReadOnlyDictionary<string, List<int>> processes, Func<int, TimeSpan?> cpuTime,

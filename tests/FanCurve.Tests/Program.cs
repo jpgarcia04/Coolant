@@ -39,6 +39,15 @@ static class T
             Check(p.Cpu.Evaluate(FanGuard.MaxCpuTempManual) == 100 && p.Gpu.Evaluate(FanGuard.MaxGpuTempManual) == 100,
                 $"preajuste {p.Name}: llega al 100 % antes de los límites ({FanGuard.MaxCpuTempManual}/{FanGuard.MaxGpuTempManual} °C)");
 
+        // ── Preajustes antiguos ────────────────────────────────────
+        var custom = new CurveSet("Personalizada", new([(50, 30), (87, 100)]), new([(45, 30), (80, 100)]));
+        var edited = new CurveSet("Agresiva", new([(45, 41), (83, 100)]), CurveStore.OldPresets[2].Gpu);
+        var (sets, updated) = CurveStore.UpdateOldPresets([CurveStore.OldPresets[0], CurveStore.OldPresets[1], edited, custom]);
+        Check(updated.SequenceEqual(["Silenciosa", "Equilibrada"]) && sets[0] == CurveStore.Presets[0] && sets[1] == CurveStore.Presets[1],
+            "los preajustes v1 sin tocar pasan a los actuales");
+        Check(sets[2] == edited && sets[3] == custom, "los editados y la personalizada se quedan como están");
+        Check(CurveStore.UpdateOldPresets(CurveStore.Presets).Updated.Count == 0, "con los actuales no cambia nada");
+
         // ── Arranque ───────────────────────────────────────────────
         var fans = new FanGuard();
         var curve = new FanCurveController(fans);

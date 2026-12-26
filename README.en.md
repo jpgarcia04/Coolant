@@ -54,7 +54,7 @@ Coolant talks to the laptop through **the same Acer WMI functions NitroSense use
 - **NitroSense key.** Optional: the dedicated key on the keyboard opens Coolant instead of NitroSense. Turn it off and it opens NitroSense again.
 - **Profile suggestions, never automatic changes.** A subtle line in the window: "5 minutes in Performance with almost no load, Balanced?", or a rule you set for a game. You decide whether to apply it. Coolant **never changes the profile on its own**.
 - **Stuck-EC detector.** If the laptop's embedded controller starts reporting impossible data (CPU at 25 °C under load, fans stopped with a hot CPU), Coolant warns you and tells you what to do. See [Known issues](#known-issues).
-- **Processes.** The apps using the most, with the same figures as Task Manager (CPU, memory and GPU), grouped per app ("Claude (13)") and without Windows processes or services. It only reads while you are looking at the tab (Procesos).
+- **Processes.** The apps using the most, with the same figures as Task Manager (CPU, memory and GPU), grouped per app ("Claude (13)") and without Windows processes or services. It only reads while they are on screen: in its tab (Procesos) or, in a tall window, on the "Apps" card in Inicio.
 - **History (black box).** Keeps the last 48 h of temperatures, load and fan mode in a fixed ~270 KB file, with no extra firmware queries. The History tab (Historial) shows it as charts and exports it to CSV: handy to see what happened when something felt off.
 - **Start with Windows** in the tray, without a UAC prompt on every boot.
 - **The tray drop changes colour** (amber, orange, red) when the CPU or GPU heats up while the window is closed, with no extra firmware queries. On Windows 11, drag the icon onto the taskbar to keep it in sight.
@@ -132,13 +132,15 @@ GitHub Actions runs the tests and builds the installer (`.github/workflows/insta
 
 If you publish by hand, install to `C:\Program Files` if you plan to use *Start with Windows*: the startup task runs with administrator rights, and a folder any program can write to (Documents, `bin\`) would let something replace the `.exe`.
 
-Hardware-free tests (curves and temperature limits, curve editor and EC detector, profile suggestions and black box):
+Hardware-free tests (curves and temperature limits, curve editor and EC detector, profile suggestions, black box, fan protection and app grouping):
 
 ```powershell
 dotnet run --project tests\FanCurve.Tests
 dotnet run --project tests\FanEditor.Tests
 dotnet run --project tests\ProfileAdvisor.Tests
 dotnet run --project tests\BlackBox.Tests
+dotnet run --project tests\FanGuard.Tests
+dotnet run --project tests\AppGroups.Tests
 ```
 
 ### How it's built

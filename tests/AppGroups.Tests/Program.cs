@@ -201,6 +201,10 @@ static class T
             "20 % con la CPU al 80 %: menos de un tercio, no se señala");
         Check(new HeatCulprit().Update(new List<AppGroup> { new("a", "A", 1, 30, MB, null, true) }, 90, null, 80) is { Key: "a" },
             "30 % con la CPU al 80 %: sí");
+        var intel = new List<AppGroup> { new("brave.exe", "Brave", 12, 5, MB, 30, true, DedicatedGpu: 0) };
+        Check(new HeatCulprit().Update(intel, 60, 72, 10, 3) is null, "GPU NVIDIA caliente y Brave usando la Intel: no se le culpa");
+        intel.Add(new("fc26.exe", "FC 26", 1, 5, MB, 20, true, DedicatedGpu: 20));
+        Check(new HeatCulprit().Update(intel, 60, 72, 10, 25) is { Key: "fc26.exe", Share: 20 }, "se culpa a la que usa la NVIDIA, aunque otra use más la Intel");
 
         Console.WriteLine(fails == 0 ? "\nTodo bien." : $"\n{fails} fallos.");
         Environment.Exit(fails == 0 ? 0 : 1);

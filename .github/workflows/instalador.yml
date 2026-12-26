@@ -32,7 +32,7 @@ jobs:
       # Con varias órdenes seguidas, PowerShell solo devuelve el código de la última: cada prueba se comprueba aparte.
       - name: Pruebas sin hardware
         run: |
-          foreach ($t in 'ProfileAdvisor', 'FanEditor', 'BlackBox', 'FanCurve', 'AppGroups') {
+          foreach ($t in 'ProfileAdvisor', 'FanEditor', 'BlackBox', 'FanCurve', 'FanGuard', 'AppGroups') {
             dotnet run --project "tests/$t.Tests" -c Release
             if ($LASTEXITCODE -ne 0) { throw "Fallan las pruebas de $t (código $LASTEXITCODE)" }
           }
